@@ -206,9 +206,23 @@ function GlassShell({ level }: { level: number }) {
 }
 
 function Eyes() {
-  // Two pill-shaped white eyes floating in front of plasma core.
+  // Two pill-shaped white eyes that track mouse pointer.
+  const group = useRef<THREE.Group>(null);
+  const targetX = useRef(0);
+  const targetY = useRef(0);
+
+  useFrame(({ pointer }, delta) => {
+    if (!group.current) return;
+    // Limit travel range; pointer is in NDC [-1, 1].
+    const maxShift = 0.085;
+    targetX.current = pointer.x * maxShift;
+    targetY.current = pointer.y * maxShift * 0.7;
+    group.current.position.x += (targetX.current - group.current.position.x) * Math.min(1, delta * 8);
+    group.current.position.y += (0.02 + targetY.current - group.current.position.y) * Math.min(1, delta * 8);
+  });
+
   return (
-    <group position={[0, 0.02, 1.02]} renderOrder={2}>
+    <group ref={group} position={[0, 0.02, 1.02]} renderOrder={2}>
       <mesh position={[-0.16, 0, 0]}>
         <capsuleGeometry args={[0.06, 0.13, 8, 16]} />
         <meshBasicMaterial color="#ffffff" toneMapped={false} depthTest={true} />
