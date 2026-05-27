@@ -150,58 +150,115 @@ declare module "@react-three/fiber" {
 
 function PlasmaCore({ state, level }: { state: CoreState; level: number }) {
   const matRef = useRef<PlasmaImpl>(null);
+  const matInnerRef = useRef<PlasmaImpl>(null);
   const meshRef = useRef<THREE.Mesh>(null);
+  const innerRef = useRef<THREE.Mesh>(null);
   const target = palettes[state];
 
   useFrame((_, delta) => {
     if (meshRef.current) {
-      meshRef.current.rotation.y += delta * 0.08;
+      meshRef.current.rotation.y += delta * 0.10;
+      meshRef.current.rotation.x += delta * 0.04;
     }
-    if (matRef.current) {
-      const speedBoost = state === "speaking" ? 2.5 : state === "listening" ? 1.6 : state === "thinking" ? 2.0 : 1.0;
-      matRef.current.uTime += delta * speedBoost;
-      matRef.current.uColorA.lerp(target[0], Math.min(1, delta * 3));
-      matRef.current.uColorB.lerp(target[1], Math.min(1, delta * 3));
-      matRef.current.uColorC.lerp(target[2], Math.min(1, delta * 3));
-      matRef.current.uColorD.lerp(target[3], Math.min(1, delta * 3));
+    if (innerRef.current) {
+      innerRef.current.rotation.y -= delta * 0.16;
+      innerRef.current.rotation.z += delta * 0.07;
+    }
+    const speedBoost = state === "speaking" ? 2.5 : state === "listening" ? 1.6 : state === "thinking" ? 2.0 : 1.0;
+    [matRef.current, matInnerRef.current].forEach((m, i) => {
+      if (!m) return;
+      m.uTime += delta * speedBoost * (i === 1 ? 1.4 : 1.0);
+      m.uColorA.lerp(target[0], Math.min(1, delta * 3));
+      m.uColorB.lerp(target[1], Math.min(1, delta * 3));
+      m.uColorC.lerp(target[2], Math.min(1, delta * 3));
+      m.uColorD.lerp(target[3], Math.min(1, delta * 3));
       const targetIntensity = 1.0 + level * 0.6;
-      matRef.current.uIntensity += (targetIntensity - matRef.current.uIntensity) * Math.min(1, delta * 4);
-    }
+      m.uIntensity += (targetIntensity - m.uIntensity) * Math.min(1, delta * 4);
+    });
   });
 
   return (
-    <mesh ref={meshRef}>
-      <sphereGeometry args={[1.0, 96, 96]} />
-      <plasmaMaterial ref={matRef} attach="material" toneMapped={false} />
-    </mesh>
+    <group>
+      {/* outer plasma layer */}
+      <mesh ref={meshRef}>
+        <sphereGeometry args={[1.0, 128, 128]} />
+        <plasmaMaterial ref={matRef} attach="material" toneMapped={false} />
+      </mesh>
+      {/* inner plasma layer — counter-rotates, faster, adds volumetric depth */}
+      <mesh ref={innerRef} scale={0.72}>
+        <sphereGeometry args={[1.0, 96, 96]} />
+        <plasmaMaterial
+          ref={matInnerRef}
+          attach="material"
+          toneMapped={false}
+          transparent
+          opacity={0.7}
+        />
+      </mesh>
+    </group>
   );
 }
 
 function GlassShell({ level }: { level: number }) {
   const ref = useRef<THREE.Mesh>(null);
+  const fresRef = useRef<THREE.Mesh>(null);
   useFrame((_, delta) => {
     if (ref.current) {
       ref.current.rotation.y -= delta * 0.05;
       const s = 1 + level * 0.04;
       ref.current.scale.setScalar(s);
     }
+    if (fresRef.current) {
+      fresRef.current.rotation.y -= delta * 0.05;
+      const s = 1 + level * 0.04;
+      fresRef.current.scale.setScalar(s);
+    }
   });
   return (
-    <mesh ref={ref}>
-      <sphereGeometry args={[1.05, 128, 128]} />
-      <meshPhysicalMaterial
-        transparent
-        opacity={0.35}
-        roughness={0.05}
-        metalness={0}
-        transmission={0.4}
-        thickness={0.1}
-        ior={1.25}
-        clearcoat={1}
-        clearcoatRoughness={0.05}
-        side={THREE.DoubleSide}
-      />
-    </mesh>
+    <>
+      <mesh ref={ref}>
+        <sphereGeometry args={[1.05, 128, 128]} />
+        <meshPhysicalMaterial
+          transparent
+          opacity={0.32}
+          roughness={0.02}
+          metalness={0}
+          transmission={0.5}
+          thickness={0.15}
+          ior={1.3}
+          clearcoat={1}
+          clearcoatRoughness={0.04}
+          side={THREE.DoubleSide}
+          envMapIntensity={1.2}
+        />
+      </mesh>
+      {/* Fresnel rim shell — fakes thick-glass edge brightness for 3D feel */}
+      <mesh ref={fresRef} scale={1.07}>
+        <sphereGeometry args={[1.0, 96, 96]} />
+        <shaderMaterial
+          transparent
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          uniforms={{ uColor: { value: new THREE.Color("#ffffff") } }}
+          vertexShader={`
+            varying vec3 vN; varying vec3 vP;
+            void main(){
+              vN = normalize(normalMatrix * normal);
+              vec4 mv = modelViewMatrix * vec4(position, 1.0);
+              vP = mv.xyz;
+              gl_Position = projectionMatrix * mv;
+            }`}
+          fragmentShader={`
+            varying vec3 vN; varying vec3 vP;
+            uniform vec3 uColor;
+            void main(){
+              vec3 V = normalize(-vP);
+              float f = pow(1.0 - max(dot(vN, V), 0.0), 3.0);
+              gl_FragColor = vec4(uColor * f * 1.4, f);
+            }`}
+        />
+      </mesh>
+    </>
   );
 }
 
@@ -251,6 +308,20 @@ function Eyes() {
   );
 }
 
+function SceneTilt({ children }: { children: React.ReactNode }) {
+  const g = useRef<THREE.Group>(null);
+  useFrame(({ pointer, clock }, delta) => {
+    if (!g.current) return;
+    const idleY = Math.sin(clock.elapsedTime * 0.25) * 0.07;
+    const idleX = Math.cos(clock.elapsedTime * 0.18) * 0.04;
+    const tgtY = pointer.x * 0.35 + idleY;
+    const tgtX = -pointer.y * 0.18 + idleX;
+    g.current.rotation.y += (tgtY - g.current.rotation.y) * Math.min(1, delta * 3);
+    g.current.rotation.x += (tgtX - g.current.rotation.x) * Math.min(1, delta * 3);
+  });
+  return <group ref={g}>{children}</group>;
+}
+
 interface CoreSceneProps {
   state: CoreState;
   level: number;
@@ -286,8 +357,11 @@ export function CoreScene({ state, level }: CoreSceneProps) {
       <pointLight position={[0, 5, -2]} intensity={0.8} color={palette[1]} />
 
       <Suspense fallback={null}>
-        <PlasmaCore state={state} level={level} />
-        <GlassShell level={level} />
+        <SceneTilt>
+          <PlasmaCore state={state} level={level} />
+          <GlassShell level={level} />
+        </SceneTilt>
+        {/* Eyes outside tilt — always face camera */}
         <Eyes />
         <Environment preset="apartment" environmentIntensity={0.18} />
         <Sparkles
