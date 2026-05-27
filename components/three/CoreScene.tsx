@@ -1,6 +1,6 @@
 "use client";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { MeshTransmissionMaterial, shaderMaterial, Environment } from "@react-three/drei";
+import { MeshTransmissionMaterial, shaderMaterial, Environment, Sparkles } from "@react-three/drei";
 import { extend, type ThreeElement } from "@react-three/fiber";
 import { Suspense, useEffect, useRef, useMemo } from "react";
 import * as THREE from "three";
@@ -10,10 +10,10 @@ import type { CoreState } from "@/lib/stateMachine";
 // Always a vibrant rainbow swirl; state rotates which color dominates.
 const palettes: Record<CoreState, THREE.Color[]> = {
   neutral: [
-    new THREE.Color("#1fd5f9"), // cyan
-    new THREE.Color("#7c46ff"), // violet
-    new THREE.Color("#ff3c6a"), // magenta
-    new THREE.Color("#ffb547"), // amber
+    new THREE.Color("#1fa8ff"), // bright cyan-blue
+    new THREE.Color("#ff2e8c"), // hot pink/magenta
+    new THREE.Color("#ff3c2e"), // red-orange
+    new THREE.Color("#ffa040"), // orange
   ],
   listening: [
     new THREE.Color("#1fd5f9"),
@@ -113,23 +113,21 @@ const PlasmaMaterial = shaderMaterial(
     }
 
     void main() {
-      // 4 flowing noise fields
-      float n1 = snoise(vPos * 1.4 + vec3(uTime * 0.30, 0.0, 0.0)) * 0.5 + 0.5;
-      float n2 = snoise(vPos * 1.8 + vec3(0.0, uTime * 0.27, 0.0)) * 0.5 + 0.5;
-      float n3 = snoise(vPos * 2.2 + vec3(0.0, 0.0, uTime * 0.22)) * 0.5 + 0.5;
-      float n4 = snoise(vPos * 1.1 + vec3(uTime * 0.18)) * 0.5 + 0.5;
+      // 4 flowing noise fields, sharpened
+      float n1 = pow(snoise(vPos * 1.6 + vec3(uTime * 0.30, 0.0, 0.0)) * 0.5 + 0.5, 2.0);
+      float n2 = pow(snoise(vPos * 2.1 + vec3(0.0, uTime * 0.27, 0.0)) * 0.5 + 0.5, 2.0);
+      float n3 = pow(snoise(vPos * 2.5 + vec3(0.0, 0.0, uTime * 0.22)) * 0.5 + 0.5, 2.0);
+      float n4 = pow(snoise(vPos * 1.3 + vec3(uTime * 0.18)) * 0.5 + 0.5, 2.0);
 
-      // weighted blend of palette
-      vec3 col = uColorA * n1
-               + uColorB * n2
-               + uColorC * n3
-               + uColorD * n4;
-      col /= (n1 + n2 + n3 + n4 + 0.0001);
+      // weighted blend (sharper because of pow)
+      float sum = n1 + n2 + n3 + n4 + 0.0001;
+      vec3 col = (uColorA * n1 + uColorB * n2 + uColorC * n3 + uColorD * n4) / sum;
 
-      // boost saturation + brightness
-      col = pow(col, vec3(0.7));
+      // boost saturation by exaggerating distance from gray
+      float gray = dot(col, vec3(0.299, 0.587, 0.114));
+      col = gray + (col - gray) * 1.6;
+
       col *= uIntensity * 1.4;
-
       gl_FragColor = vec4(col, 1.0);
     }
   `,
@@ -191,22 +189,17 @@ function GlassShell({ level }: { level: number }) {
   return (
     <mesh ref={ref}>
       <sphereGeometry args={[1.05, 128, 128]} />
-      <MeshTransmissionMaterial
-        backside
-        backsideThickness={0.2}
-        thickness={0.35}
-        transmission={1}
-        roughness={0.0}
-        ior={1.3}
-        chromaticAberration={0.12}
-        anisotropy={0.1}
-        distortion={0.15}
-        distortionScale={0.3}
-        temporalDistortion={0.1}
-        clearcoat={0.4}
-        clearcoatRoughness={0.1}
-        attenuationColor="#ffffff"
-        attenuationDistance={5}
+      <meshPhysicalMaterial
+        transparent
+        opacity={0.35}
+        roughness={0.05}
+        metalness={0}
+        transmission={0.4}
+        thickness={0.1}
+        ior={1.25}
+        clearcoat={1}
+        clearcoatRoughness={0.05}
+        side={THREE.DoubleSide}
       />
     </mesh>
   );
@@ -215,14 +208,14 @@ function GlassShell({ level }: { level: number }) {
 function Eyes() {
   // Two pill-shaped white eyes floating in front of plasma core.
   return (
-    <group position={[0, 0.05, 1.02]} renderOrder={2}>
-      <mesh position={[-0.18, 0, 0]}>
-        <capsuleGeometry args={[0.055, 0.16, 8, 16]} />
-        <meshBasicMaterial color="#ffffff" toneMapped={false} depthTest={false} />
+    <group position={[0, 0.02, 1.02]} renderOrder={2}>
+      <mesh position={[-0.16, 0, 0]}>
+        <capsuleGeometry args={[0.06, 0.13, 8, 16]} />
+        <meshBasicMaterial color="#ffffff" toneMapped={false} depthTest={true} />
       </mesh>
-      <mesh position={[0.18, 0, 0]}>
-        <capsuleGeometry args={[0.055, 0.16, 8, 16]} />
-        <meshBasicMaterial color="#ffffff" toneMapped={false} depthTest={false} />
+      <mesh position={[0.16, 0, 0]}>
+        <capsuleGeometry args={[0.06, 0.13, 8, 16]} />
+        <meshBasicMaterial color="#ffffff" toneMapped={false} depthTest={true} />
       </mesh>
     </group>
   );
@@ -251,7 +244,7 @@ export function CoreScene({ state, level }: CoreSceneProps) {
     <Canvas
       camera={{ position: [0, 0, 4.8], fov: 32 }}
       dpr={[1, 2]}
-      gl={{ antialias: true, alpha: false, powerPreference: "high-performance", toneMapping: THREE.NoToneMapping }}
+      gl={{ antialias: true, alpha: false, powerPreference: "high-performance", toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.1 }}
       style={{ width: "100vw", height: "100vh", display: "block" }}
     >
       <color attach="background" args={["#03060c"]} />
@@ -266,7 +259,15 @@ export function CoreScene({ state, level }: CoreSceneProps) {
         <PlasmaCore state={state} level={level} />
         <GlassShell level={level} />
         <Eyes />
-        <Environment preset="apartment" environmentIntensity={0.4} />
+        <Environment preset="apartment" environmentIntensity={0.18} />
+        <Sparkles
+          count={120}
+          size={3}
+          scale={[5, 5, 5]}
+          speed={0.3}
+          opacity={0.9}
+          color="#ffd592"
+        />
       </Suspense>
     </Canvas>
   );
