@@ -118,7 +118,9 @@ export function useGeminiLive() {
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
       });
       micStreamRef.current = stream;
-      const inCtx = new AudioContext();
+      // Force input context to 16kHz so browser does high-quality resample
+      // from native mic rate → 16kHz before the worklet sees it.
+      const inCtx = new AudioContext({ sampleRate: 16000 });
       inputCtxRef.current = inCtx;
       await inCtx.audioWorklet.addModule("/pcm-worklet.js");
       const source = inCtx.createMediaStreamSource(stream);
@@ -151,6 +153,8 @@ export function useGeminiLive() {
 
   const handleMessage = useCallback(
     (msg: unknown, analyser: AnalyserNode, outCtx: AudioContext) => {
+      // Debug: see exact shape of incoming messages from @google/genai Live API.
+      console.log("[gemini-msg]", msg);
       // The Live API message shape: { serverContent, toolCall, ... }
       const m = msg as {
         serverContent?: {
@@ -160,9 +164,22 @@ export function useGeminiLive() {
           turnComplete?: boolean;
           interrupted?: boolean;
         };
+        data?: string;
+        text?: string;
       };
       const sc = m.serverContent;
-      if (!sc) return;
+      if (!sc) {
+        // Some SDK paths surface audio as msg.data directly (base64 PCM 24kHz).
+        if (m.data) {
+          schedulePcm(b64decode(m.data), analyser, outCtx);
+          setState("speaking");
+        }
+        if (m.text) {
+          setReply((r) => r + m.text!);
+          setState("speaking");
+        }
+        return;
+      }
 
       if (sc.inputTranscription?.text) {
         setTranscript((t) => t + sc.inputTranscription!.text);
