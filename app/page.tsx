@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { AgentAudioVisualizerAura } from "@/components/agents-ui/agent-audio-visualizer-aura";
 import { Button } from "@/components/ui/button";
-import { useVoiceSession } from "@/hooks/useVoiceSession";
+import { useGeminiLive } from "@/hooks/useGeminiLive";
 import { useMicLevel } from "@/hooks/useMicLevel";
 import type { CoreState } from "@/lib/stateMachine";
 
@@ -32,10 +32,11 @@ function useDemoCycle(enabled: boolean) {
 }
 
 export default function Page() {
-  const voice = useVoiceSession();
+  const voice = useGeminiLive();
   const mic = useMicLevel({ enabled: voice.enabled });
   const demoState = useDemoCycle(!voice.enabled);
   const state: CoreState = voice.enabled ? voice.state : demoState;
+  const level = state === "speaking" ? voice.ttsLevel : mic.level;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -65,7 +66,7 @@ export default function Page() {
         }
         colorShift={0.15}
         themeMode="dark"
-        level={mic.level}
+        level={level}
       />
       <Button
         variant={voice.enabled ? "destructive" : "default"}
@@ -74,6 +75,11 @@ export default function Page() {
       >
         {voice.enabled ? "Stop Jarvis" : "Start Jarvis"}
       </Button>
+      {voice.error && (
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 text-xs text-red-400 font-mono">
+          {voice.error}
+        </div>
+      )}
     </main>
   );
 }
