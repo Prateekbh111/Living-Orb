@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
-import { Orbitron, JetBrains_Mono, Space_Grotesk } from "next/font/google";
+import { Orbitron, JetBrains_Mono, Space_Grotesk, Geist } from "next/font/google";
 import "./globals.css";
+import { cn } from "@/lib/utils";
+
+const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
 const spaceGrotesk = Space_Grotesk({
   variable: "--font-space",
@@ -31,7 +34,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${spaceGrotesk.variable} ${orbitron.variable} ${jetbrains.variable} h-full antialiased`}
+      className={cn("h-full", "antialiased", spaceGrotesk.variable, orbitron.variable, jetbrains.variable, "font-sans", geist.variable)}
     >
       <body className="h-full w-full overflow-hidden">{children}</body>
     </html>

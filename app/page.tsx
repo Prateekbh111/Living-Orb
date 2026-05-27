@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { AgentAudioVisualizerAura } from "@/components/agents-ui/agent-audio-visualizer-aura";
 import { Core } from "@/components/core/Core";
 import { SceneBg } from "@/components/scene/SceneBg";
 import { StatusLine } from "@/components/ui/StatusLine";
@@ -66,8 +67,27 @@ export default function Page() {
       <SceneBg state={state} />
       <Chrome state={state} active={voice.enabled} />
 
-      <div className="absolute inset-0 flex items-center justify-center">
-        <Core state={state} micLevel={mic.level} />
+      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+        <div className="relative">
+          <AgentAudioVisualizerAura
+            size="xl"
+            state={state}
+            color={
+              state === "thinking"
+                ? "#B59CFF"
+                : state === "speaking"
+                ? "#FFB547"
+                : "#46E7FF"
+            }
+            colorShift={0.15}
+            themeMode="dark"
+            level={mic.level}
+            className="opacity-90"
+          />
+          <div className="absolute inset-0 flex items-center justify-center mix-blend-screen">
+            <Core state={state} micLevel={mic.level} />
+          </div>
+        </div>
       </div>
 
       <StatusLine state={state} transcript={voice.transcript} reply={voice.reply} />
