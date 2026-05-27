@@ -53,7 +53,7 @@ export default function Page() {
   }, [voice]);
 
   return (
-    <main className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center gap-10 bg-[#03060c]">
+    <main className="relative h-full w-full overflow-hidden flex flex-col items-center justify-center gap-6 bg-[#03060c]">
       <AgentAudioVisualizerAura
         size="xl"
         state={state}
@@ -68,6 +68,30 @@ export default function Page() {
         themeMode="dark"
         level={level}
       />
+
+      <div className="w-full max-w-2xl px-6 min-h-[140px] flex flex-col gap-3">
+        {voice.transcript && (
+          <div className="text-right">
+            <div className="text-[10px] uppercase tracking-[0.3em] text-cyan-300/60 mb-1">
+              You
+            </div>
+            <div className="text-base text-white/90 leading-snug">
+              {voice.transcript}
+            </div>
+          </div>
+        )}
+        {voice.reply && (
+          <div className="text-left">
+            <div className="text-[10px] uppercase tracking-[0.3em] text-amber-300/70 mb-1">
+              Jarvis
+            </div>
+            <div className="text-base text-white/85 leading-snug">
+              {voice.reply}
+            </div>
+          </div>
+        )}
+      </div>
+
       <Button
         variant={voice.enabled ? "destructive" : "default"}
         size="lg"

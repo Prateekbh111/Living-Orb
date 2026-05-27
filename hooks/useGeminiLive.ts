@@ -166,6 +166,7 @@ export function useGeminiLive() {
 
       if (sc.inputTranscription?.text) {
         setTranscript((t) => t + sc.inputTranscription!.text);
+        setReply("");
         setState("listening");
       }
       if (sc.outputTranscription?.text) {
@@ -182,7 +183,6 @@ export function useGeminiLive() {
       }
       if (sc.turnComplete) {
         setState("neutral");
-        setTranscript("");
       }
       if (sc.interrupted) {
         // user barge-in
