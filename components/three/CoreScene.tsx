@@ -206,28 +206,44 @@ function GlassShell({ level }: { level: number }) {
 }
 
 function Eyes() {
-  // Two pill-shaped white eyes that track mouse pointer.
+  // Pill-shaped white eyes: track mouse + occasional blink.
   const group = useRef<THREE.Group>(null);
-  const targetX = useRef(0);
-  const targetY = useRef(0);
+  const leftEye = useRef<THREE.Mesh>(null);
+  const rightEye = useRef<THREE.Mesh>(null);
+  const nextBlinkRef = useRef(2 + Math.random() * 3);
+  const blinkPhaseRef = useRef(0); // 0..1 progress through current blink
 
-  useFrame(({ pointer }, delta) => {
+  useFrame(({ pointer, clock }, delta) => {
     if (!group.current) return;
-    // Limit travel range; pointer is in NDC [-1, 1].
     const maxShift = 0.085;
-    targetX.current = pointer.x * maxShift;
-    targetY.current = pointer.y * maxShift * 0.7;
-    group.current.position.x += (targetX.current - group.current.position.x) * Math.min(1, delta * 8);
-    group.current.position.y += (0.02 + targetY.current - group.current.position.y) * Math.min(1, delta * 8);
+    const tx = pointer.x * maxShift;
+    const ty = pointer.y * maxShift * 0.7;
+    group.current.position.x += (tx - group.current.position.x) * Math.min(1, delta * 8);
+    group.current.position.y += (0.02 + ty - group.current.position.y) * Math.min(1, delta * 8);
+
+    // Blink scheduler
+    const t = clock.elapsedTime;
+    if (blinkPhaseRef.current > 0) {
+      blinkPhaseRef.current += delta / 0.18; // 180ms blink
+      if (blinkPhaseRef.current >= 1) blinkPhaseRef.current = 0;
+    } else if (t >= nextBlinkRef.current) {
+      blinkPhaseRef.current = 0.0001;
+      nextBlinkRef.current = t + 2.8 + Math.random() * 3.2;
+    }
+    // scaleY curve: smooth squash 1 -> 0.05 -> 1 via sine
+    const p = blinkPhaseRef.current;
+    const closed = p > 0 ? Math.max(0.05, 1 - Math.sin(p * Math.PI) * 0.95) : 1;
+    if (leftEye.current) leftEye.current.scale.y = closed;
+    if (rightEye.current) rightEye.current.scale.y = closed;
   });
 
   return (
     <group ref={group} position={[0, 0.02, 1.02]} renderOrder={2}>
-      <mesh position={[-0.16, 0, 0]}>
+      <mesh ref={leftEye} position={[-0.16, 0, 0]}>
         <capsuleGeometry args={[0.06, 0.13, 8, 16]} />
         <meshBasicMaterial color="#ffffff" toneMapped={false} depthTest={true} />
       </mesh>
-      <mesh position={[0.16, 0, 0]}>
+      <mesh ref={rightEye} position={[0.16, 0, 0]}>
         <capsuleGeometry args={[0.06, 0.13, 8, 16]} />
         <meshBasicMaterial color="#ffffff" toneMapped={false} depthTest={true} />
       </mesh>
