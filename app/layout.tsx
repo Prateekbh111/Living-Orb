@@ -34,7 +34,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={cn("h-full", "antialiased", spaceGrotesk.variable, orbitron.variable, jetbrains.variable, "font-sans", geist.variable)}
+      className={cn("dark h-full", "antialiased", spaceGrotesk.variable, orbitron.variable, jetbrains.variable, "font-sans", geist.variable)}
     >
       <body className="h-full w-full overflow-hidden">{children}</body>
     </html>

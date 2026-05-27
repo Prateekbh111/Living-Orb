@@ -60,7 +60,7 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: var(--bg-0);
+  background: #03060c !important;
   color: var(--ink);
   font-family: "Space Grotesk", "Inter", system-ui, sans-serif;
   overflow: hidden;
