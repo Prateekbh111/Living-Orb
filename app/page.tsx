@@ -60,7 +60,7 @@ export default function Page() {
   return (
     <main className="relative h-screen w-full overflow-hidden bg-[#03060c]">
       {/* 3D scene fills viewport */}
-      <div className="absolute inset-0">
+      <div className="fixed inset-0 w-screen h-screen">
         <CoreScene state={state} level={level} />
       </div>
 
