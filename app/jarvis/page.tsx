@@ -63,10 +63,27 @@ export default function JarvisPage() {
   const current = useMock ? null : real.current;
   const history = useMock ? null : real.history;
 
-  const { connected, agentPresent, audioLevel, publish, events } = useLiveKitRoom({
+  const { connected, agentPresent, agentState, audioLevel, publish, events } = useLiveKitRoom({
     room: "jarvis-hud",
     enabled: !solo,
   });
+
+  // Solo/mock: cycle through the 4 states so the demo shows visual diff.
+  const [soloState, setSoloState] = useState<"idle" | "listening" | "thinking" | "speaking">("idle");
+  const [forcedState, setForcedState] = useState<
+    "idle" | "listening" | "thinking" | "speaking" | null
+  >(null);
+  useEffect(() => {
+    if (!solo) return;
+    const order = ["listening", "thinking", "speaking", "idle"] as const;
+    let i = 0;
+    setSoloState(order[0]);
+    const id = setInterval(() => {
+      i = (i + 1) % order.length;
+      setSoloState(order[i]);
+    }, 2500);
+    return () => clearInterval(id);
+  }, [solo]);
 
   const [log, setLog] = useState<LogEntry[]>([]);
   const [revealedSlots, setRevealedSlots] = useState<Set<SlotKey>>(new Set());
@@ -202,6 +219,8 @@ export default function JarvisPage() {
     <Cockpit
       connected={solo ? true : connected}
       agentActive={solo ? true : agentPresent}
+      agentState={forcedState ?? (solo ? soloState : agentState)}
+      onForceState={(s) => setForcedState(s)}
       tickRate={useMock ? 0.5 : real.tickHz}
       orbIntensity={orbIntensity}
       metrics={metrics}

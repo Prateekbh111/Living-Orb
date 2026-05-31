@@ -121,27 +121,7 @@ export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
         if (p.text) setReply((r) => r + p.text);
       }
       const inT = msg.serverContent?.inputTranscription?.text;
-      if (inT) {
-        setTranscript((t) => t + inT);
-        // Server VAD mode: each transcription update means the server is
-        // still hearing user speech. Reschedule the thinking timer for
-        // ~500ms after the last transcription chunk — when transcription
-        // pauses, the server has stopped capturing user speech and is
-        // likely processing → flip to thinking until first audio arrives.
-        if (serverVadRef.current) {
-          if (thinkingTimerRef.current) {
-            window.clearTimeout(thinkingTimerRef.current);
-          }
-          thinkingTimerRef.current = window.setTimeout(() => {
-            const ctx = outputCtxRef.current;
-            const playing = ctx
-              ? playHeadRef.current > ctx.currentTime
-              : false;
-            if (!playing) setState("thinking");
-            thinkingTimerRef.current = null;
-          }, 500);
-        }
-      }
+      if (inT) setTranscript((t) => t + inT);
       if (msg.serverContent?.turnComplete) {
         const ctx = outputCtxRef.current;
         const remaining = ctx ? Math.max(0, playHeadRef.current - ctx.currentTime) : 0;
@@ -298,27 +278,9 @@ export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
                 sessionRef.current?.sendRealtimeInput({ activityEnd: {} });
               } catch {}
             }
-            // Schedule thinking derivation in BOTH modes — local VAD edges are
-            // the most reliable "user really stopped" signal we have. The
-            // 300ms sustained-speech gate filters noise. Server-side
-            // transcription gap also schedules thinking (handleMsg) as a
-            // backup signal; whichever fires first wins.
-            if (speechDuration >= MIN_SPEECH_MS) {
-              if (thinkingTimerRef.current) {
-                window.clearTimeout(thinkingTimerRef.current);
-              }
-              thinkingTimerRef.current = window.setTimeout(() => {
-                const ctx = outputCtxRef.current;
-                const playing = ctx
-                  ? playHeadRef.current > ctx.currentTime
-                  : false;
-                if (!playing) {
-                  console.debug("[gemini-live] → thinking (local VAD edge)");
-                  setState("thinking");
-                }
-                thinkingTimerRef.current = null;
-              }, 150);
-            }
+            // No thinking derivation — Gemini Live emits no real thinking
+            // signal. Manual override via forceState() if you want it.
+            void speechDuration;
           }
         }
       };
