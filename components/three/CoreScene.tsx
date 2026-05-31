@@ -20,11 +20,13 @@ import type { ParticleFn } from "@/lib/compileShader";
 gsap.registerPlugin(useGSAP);
 
 // Primary hue per state (HSL hue in 0..1). Drives swarm color.
+// Hue in 0..1 (HSL). Cyan #46e7ff = 187° ≈ 0.52. Matches the HUD card
+// border/accent so the orb and cards read as one palette.
 const stateHue: Record<CoreState, number> = {
-  neutral: 0.58, // cyan
-  listening: 0.5, // teal-cyan
-  thinking: 0.78, // violet
-  speaking: 0.06, // warm orange/red
+  neutral: 0.52,
+  listening: 0.52,
+  thinking: 0.55,   // slight shift toward teal
+  speaking: 0.5,    // slight shift toward azure
 };
 
 interface VoiceSwarmProps {
@@ -220,9 +222,10 @@ function VoiceSwarm({ state, level, shape, count = 9000, dynamicFn }: VoiceSwarm
 
       target.set(x + jX, y + jY, z + jZ);
 
-      // color: state hue ± wave/spike. Tracts shift slightly.
-      const baseHue = huev + p * 0.06;
-      const currentHue = baseHue - spike * 0.12 - isTract * 0.08;
+      // color: locked around the cyan accent. Tighter hue band keeps the orb
+      // visually matched to the card palette — no warm shifts on spikes.
+      const baseHue = huev + p * 0.02;
+      const currentHue = baseHue - spike * 0.02 - isTract * 0.02;
       const saturation = 0.7 + wave * 0.3;
       let lightness =
         (0.18 + wave * 0.16 + spike * 0.65 + isTract * 0.1) * shape.particleBrightness;
@@ -316,8 +319,8 @@ export function CoreScene({ state, level, shape = DEFAULT_SHAPE, dynamicFn }: Co
       }}
       style={{ width: "100%", height: "100%", display: "block" }}
     >
-      <color attach="background" args={["#02030a"]} />
-      <fog attach="fog" args={["#02030a", 4.5, 9]} />
+      <color attach="background" args={["#020a14"]} />
+      <fog attach="fog" args={["#020a14", 4.5, 9]} />
 
       <Suspense fallback={null}>
         <SceneTilt>
