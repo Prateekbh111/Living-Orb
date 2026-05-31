@@ -1,0 +1,27 @@
+// lib/shapesV2.ts
+// Pure position generators for /v2 anatomical morph orb.
+// Each generator returns a 3D point for particle i of n at time t.
+
+export type V2State = "neutral" | "listening" | "thinking" | "speaking";
+
+export interface Vec3Out {
+  x: number;
+  y: number;
+  z: number;
+}
+
+// Reusable scratch — caller passes one in to avoid GC during frame loop.
+export type ShapeFn = (
+  out: Vec3Out,
+  i: number,
+  n: number,
+  t: number,
+) => void;
+
+// Cheap deterministic hash used by generators that need pseudo-random
+// per-particle offsets. Keeps frame-to-frame identical so morph pairing
+// stays deterministic.
+export function hash01(i: number): number {
+  const x = Math.sin(i * 12.9898) * 43758.5453;
+  return x - Math.floor(x);
+}
