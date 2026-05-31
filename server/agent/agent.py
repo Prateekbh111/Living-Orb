@@ -72,8 +72,11 @@ class JarvisAgent(Agent):
         super().__init__(instructions=SYSTEM_INSTRUCTIONS)
 
 
-async def _publish_log(room: rtc.Room, text: str, kind: str = "narration") -> None:
-    payload = {"type": "log", "text": text, "kind": kind, "t": int(asyncio.get_event_loop().time() * 1000)}
+import time as _time
+
+
+async def _publish(room: rtc.Room, payload: dict) -> None:
+    payload = {**payload, "t": int(_time.time() * 1000)}
     try:
         await room.local_participant.publish_data(
             json.dumps(payload).encode("utf-8"),
@@ -81,6 +84,14 @@ async def _publish_log(room: rtc.Room, text: str, kind: str = "narration") -> No
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("publish_data failed: %s", exc)
+
+
+async def _publish_log(room: rtc.Room, text: str, kind: str = "narration") -> None:
+    await _publish(room, {"type": "log", "text": text, "kind": kind})
+
+
+async def _publish_focus(room: rtc.Room, slot: str, value: float | int | None) -> None:
+    await _publish(room, {"type": "kpi_focus", "slot": slot, "value": value})
 
 
 async def entrypoint(ctx: JobContext) -> None:
@@ -112,8 +123,7 @@ async def entrypoint(ctx: JobContext) -> None:
             return
         if not isinstance(frame, dict):
             return
-        # accept telemetry frames only
-        if "revenue" not in frame and frame.get("type") != "telemetry":
+        if frame.get("type") != "telemetry":
             return
         try:
             queue.put_nowait(frame)
@@ -155,6 +165,8 @@ async def entrypoint(ctx: JobContext) -> None:
                 runway_months=trigger.get("runway"),
             )
             logger.info("narrate: %s", prompt)
+            # Tell the HUD which slot to reveal *before* the voice plays.
+            await _publish_focus(ctx.room, trigger["key"], trigger["current"])
             await _publish_log(
                 ctx.room,
                 f"{trigger['label']} {trigger['direction']} {trigger['delta_pct']:+.1f}%, narrating.",
