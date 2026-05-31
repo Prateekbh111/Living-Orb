@@ -14,19 +14,41 @@ const MODEL = "gemini-3.1-flash-live-preview";
 
 const SYSTEM_INSTRUCTION =
   "You are JARVIS, calm and articulate. Respond in short, natural spoken sentences (under 3). " +
-  "Subtle wit, polite, address as 'sir' sparingly. No markdown.";
+  "Subtle wit, polite, address as 'sir' sparingly. No markdown. " +
+  "When the user asks about app metrics or KPIs (e.g. MAU, retention, paid users), " +
+  "you MUST call the provided tools (get_metric / list_metrics) to fetch the real value " +
+  "before answering — never guess numbers. When you state a metric out loud, ALSO call " +
+  "focus_metric to highlight the card on screen.";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type ToolFn = (args: Record<string, unknown>) => Promise<unknown> | unknown;
 
 export interface UseGeminiLiveOptions {
   /** When false, disable server-side VAD (use manual activity events from client). Default true. */
   serverVad?: boolean;
+  /** Function-calling tool declarations (Gemini schema). */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  toolDeclarations?: any[];
+  /** Tool dispatch table: maps function name to implementation. */
+  tools?: Record<string, ToolFn>;
 }
 
 export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
-  const { serverVad = true } = opts;
+  const { serverVad = true, toolDeclarations, tools } = opts;
   const serverVadRef = useRef(serverVad);
   useEffect(() => {
     serverVadRef.current = serverVad;
   }, [serverVad]);
+  // Keep latest tool implementations + declarations in refs so the session
+  // callbacks always see the current closures (tools can reference live state).
+  const toolDeclsRef = useRef(toolDeclarations);
+  const toolsRef = useRef(tools);
+  useEffect(() => {
+    toolDeclsRef.current = toolDeclarations;
+  }, [toolDeclarations]);
+  useEffect(() => {
+    toolsRef.current = tools;
+  }, [tools]);
   const [state, setState] = useState<CoreState>("neutral");
   const [enabled, setEnabled] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -111,6 +133,36 @@ export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
       if (goAway) {
         console.warn("[gemini-live] goAway", goAway.timeLeft);
       }
+
+      // Function calling — dispatch tool calls to client implementations.
+      const toolCall = (msg as { toolCall?: { functionCalls?: Array<{ id?: string; name?: string; args?: Record<string, unknown> }> } }).toolCall;
+      if (toolCall?.functionCalls?.length) {
+        void (async () => {
+          const responses = [];
+          for (const fc of toolCall.functionCalls ?? []) {
+            const fn = fc.name && toolsRef.current?.[fc.name];
+            let response: unknown = { ok: false, error: "tool not registered" };
+            if (fn) {
+              try {
+                response = await fn(fc.args ?? {});
+              } catch (e) {
+                response = { ok: false, error: e instanceof Error ? e.message : String(e) };
+              }
+            }
+            responses.push({
+              id: fc.id,
+              name: fc.name,
+              response: { result: response },
+            });
+          }
+          try {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (sessionRef.current as any)?.sendToolResponse({ functionResponses: responses });
+          } catch (e) {
+            console.warn("[gemini-live] sendToolResponse failed", e);
+          }
+        })();
+      }
       const parts = msg.serverContent?.modelTurn?.parts ?? [];
       for (const p of parts) {
         if ((p as { thought?: boolean }).thought) continue; // skip CoT
@@ -161,6 +213,9 @@ export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
         realtimeInputConfig: serverVadRef.current
           ? undefined
           : { automaticActivityDetection: { disabled: true } },
+        tools: toolDeclsRef.current?.length
+          ? [{ functionDeclarations: toolDeclsRef.current }]
+          : undefined,
       },
       callbacks: {
         onopen: () => {

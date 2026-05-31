@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Cockpit } from "@/components/jarvis/Cockpit";
 import { useRealTelemetry, pctDelta, seriesFor } from "@/hooks/useRealTelemetry";
 import {
@@ -51,7 +51,109 @@ export default function JarvisPage() {
 
   // Voice: Gemini Live (same as /).
   const [serverVad] = useState(true);
-  const voice = useGeminiLive({ serverVad });
+
+  // Refs let tool callbacks see the latest telemetry without rebuilding the session.
+  const currentRef = useRef(current);
+  const useMockRef = useRef(useMock);
+  const mockRef = useRef(mock.current);
+  useEffect(() => { currentRef.current = current; }, [current]);
+  useEffect(() => { useMockRef.current = useMock; }, [useMock]);
+  useEffect(() => { mockRef.current = mock.current; }, [mock.current]);
+
+  type MetricKey =
+    | "mau"
+    | "dau_mau"
+    | "wau_mau"
+    | "w1_retention"
+    | "paid_users"
+    | "time_spent_per_dau";
+
+  // Map metric (frame) key → cockpit slot key for visual highlighting.
+  const METRIC_TO_SLOT: Record<MetricKey, SlotKey> = {
+    mau: "revenue",
+    dau_mau: "signups",
+    wau_mau: "mau",
+    w1_retention: "burn",
+    paid_users: "runway",
+    time_spent_per_dau: "nps",
+  };
+
+  const readMetric = useCallback((name: MetricKey) => {
+    if (useMockRef.current) {
+      const m = mockRef.current;
+      const fallback = {
+        mau: m.mau,
+        dau_mau: 0,
+        wau_mau: 0,
+        w1_retention: 0,
+        paid_users: 0,
+        time_spent_per_dau: 0,
+      }[name];
+      return { name, value: fallback, unit: "(mock)" };
+    }
+    const c = currentRef.current;
+    if (!c) return { name, value: null, error: "telemetry not yet available" };
+    return { name, value: c[name], unit: name.endsWith("_mau") || name === "w1_retention" ? "percent" : "" };
+  }, []);
+
+  const toolDeclarations = useMemo(() => [
+    {
+      name: "get_metric",
+      description: "Read the current value of an app KPI. Use when the user asks about a specific metric.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: {
+            type: "string",
+            enum: ["mau", "dau_mau", "wau_mau", "w1_retention", "paid_users", "time_spent_per_dau"],
+            description: "Metric key. mau=Monthly Active Users, dau_mau=DAU/MAU ratio, wau_mau=WAU/MAU ratio, w1_retention=week-1 retention %, paid_users=paying users count, time_spent_per_dau=avg minutes per DAU.",
+          },
+        },
+        required: ["name"],
+      },
+    },
+    {
+      name: "list_metrics",
+      description: "Return the full snapshot of all KPI metrics.",
+      parameters: { type: "object", properties: {} },
+    },
+    {
+      name: "focus_metric",
+      description: "Highlight a KPI card on screen by pulsing it. Call when narrating a specific metric so the HUD reveals it.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: {
+            type: "string",
+            enum: ["mau", "dau_mau", "wau_mau", "w1_retention", "paid_users", "time_spent_per_dau"],
+          },
+        },
+        required: ["name"],
+      },
+    },
+  ], []);
+
+  const tools = useMemo(() => ({
+    get_metric: async (args: Record<string, unknown>) => {
+      const name = args.name as MetricKey;
+      return readMetric(name);
+    },
+    list_metrics: async () => {
+      const keys: MetricKey[] = ["mau", "dau_mau", "wau_mau", "w1_retention", "paid_users", "time_spent_per_dau"];
+      return keys.map((k) => readMetric(k));
+    },
+    focus_metric: async (args: Record<string, unknown>) => {
+      const name = args.name as MetricKey;
+      const slot = METRIC_TO_SLOT[name];
+      if (!slot) return { ok: false, error: "unknown metric" };
+      setRevealedSlots((prev) => new Set(prev).add(slot));
+      setPulseKeys((prev) => ({ ...prev, [slot]: (prev[slot] || 0) + 1 }));
+      return { ok: true, focused: name };
+    },
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [readMetric]);
+
+  const voice = useGeminiLive({ serverVad, toolDeclarations, tools });
 
   // Solo/mock: cycle through the 4 states so the demo shows visual diff.
   const [soloState, setSoloState] = useState<AgentState>("idle");
