@@ -141,6 +141,28 @@ export default function Page() {
 
       {/* Top-right: keyboard hint + live status */}
       <div className="absolute top-6 right-8 z-20 flex items-center gap-2 select-none">
+        {/* Force-state quick buttons */}
+        <div className="flex items-center gap-1 mr-2">
+          {(["neutral", "listening", "thinking", "speaking"] as const).map((s) => {
+            const c = stateColor[s];
+            const active = state === s;
+            return (
+              <button
+                key={s}
+                type="button"
+                onClick={() => voice.forceState(s)}
+                className="font-mono text-[9px] tracking-[0.18em] uppercase px-2 py-1 rounded-md border transition-colors"
+                style={{
+                  color: active ? c.hue : "rgba(255,255,255,0.55)",
+                  borderColor: active ? `${c.hue}99` : "rgba(255,255,255,0.12)",
+                  background: active ? `${c.hue}1f` : "rgba(255,255,255,0.03)",
+                }}
+              >
+                {s}
+              </button>
+            );
+          })}
+        </div>
         <kbd className="font-mono text-[10px] tracking-[0.25em] text-white/70 px-2.5 py-1 rounded-md border border-white/15 bg-white/[0.04] backdrop-blur-sm">
           SPACE
         </kbd>

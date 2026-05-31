@@ -62,12 +62,11 @@ export interface CockpitProps {
   connected: boolean;
   agentActive: boolean;
   agentState: AgentState;
-  onForceState?: (s: AgentState) => void;
   tickRate: number;
   orbIntensity: number;
 }
 
-export function Cockpit({ metrics, log, connected, agentActive, agentState, onForceState, tickRate, orbIntensity }: CockpitProps) {
+export function Cockpit({ metrics, log, connected, agentActive, agentState, tickRate, orbIntensity }: CockpitProps) {
   const v = STATE_VISUAL[agentState];
   return (
     <div className="relative h-full w-full flex flex-col overflow-hidden">
@@ -75,7 +74,7 @@ export function Cockpit({ metrics, log, connected, agentActive, agentState, onFo
       <div className="scene pointer-events-none" />
 
       <div className="shrink-0">
-        <StatusRail connected={connected} agentActive={agentActive} agentState={agentState} tickRate={tickRate} onForceState={onForceState} />
+        <StatusRail connected={connected} agentActive={agentActive} agentState={agentState} tickRate={tickRate} />
       </div>
 
       <div className="flex-1 grid grid-cols-12 gap-2 p-3 min-h-0 min-w-0">

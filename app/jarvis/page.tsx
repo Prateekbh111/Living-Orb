@@ -70,9 +70,6 @@ export default function JarvisPage() {
 
   // Solo/mock: cycle through the 4 states so the demo shows visual diff.
   const [soloState, setSoloState] = useState<"idle" | "listening" | "thinking" | "speaking">("idle");
-  const [forcedState, setForcedState] = useState<
-    "idle" | "listening" | "thinking" | "speaking" | null
-  >(null);
   useEffect(() => {
     if (!solo) return;
     const order = ["listening", "thinking", "speaking", "idle"] as const;
@@ -219,8 +216,7 @@ export default function JarvisPage() {
     <Cockpit
       connected={solo ? true : connected}
       agentActive={solo ? true : agentPresent}
-      agentState={forcedState ?? (solo ? soloState : agentState)}
-      onForceState={(s) => setForcedState(s)}
+      agentState={solo ? soloState : agentState}
       tickRate={useMock ? 0.5 : real.tickHz}
       orbIntensity={orbIntensity}
       metrics={metrics}

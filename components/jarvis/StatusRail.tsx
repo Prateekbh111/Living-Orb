@@ -6,7 +6,6 @@ export interface StatusRailProps {
   agentActive: boolean;
   agentState: AgentState;
   tickRate: number; // hz
-  onForceState?: (s: AgentState) => void;
 }
 
 const STATE_PILL: Record<AgentState, { color: string; bg: string; label: string }> = {
@@ -16,15 +15,7 @@ const STATE_PILL: Record<AgentState, { color: string; bg: string; label: string 
   speaking:  { color: "#ffb547", bg: "rgba(255,181,71,0.18)",  label: "SPEAKING"   },
 };
 
-const FORCE_ORDER: AgentState[] = ["idle", "listening", "thinking", "speaking"];
-
-export function StatusRail({
-  connected,
-  agentActive,
-  agentState,
-  tickRate,
-  onForceState,
-}: StatusRailProps) {
+export function StatusRail({ connected, agentActive, agentState, tickRate }: StatusRailProps) {
   const Dot = ({ on, label }: { on: boolean; label: string }) => (
     <div className="flex items-center gap-2">
       <span
@@ -60,36 +51,8 @@ export function StatusRail({
           TELEMETRY {tickRate.toFixed(1)}HZ
         </div>
       </div>
-      <div className="flex items-center gap-4">
-        {onForceState && (
-          <div className="flex items-center gap-1.5">
-            <span className="text-[9px] uppercase tracking-[0.2em] mono text-[#7fd9ff]/50 mr-1">
-              FORCE
-            </span>
-            {FORCE_ORDER.map((s) => {
-              const p = STATE_PILL[s];
-              const active = agentState === s;
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => onForceState(s)}
-                  className="px-2 py-0.5 border mono text-[10px] uppercase tracking-[0.2em] transition-colors"
-                  style={{
-                    color: active ? p.color : "rgba(127,217,255,0.55)",
-                    borderColor: active ? p.color + "aa" : "rgba(70,231,255,0.2)",
-                    background: active ? p.bg : "transparent",
-                  }}
-                >
-                  {p.label}
-                </button>
-              );
-            })}
-          </div>
-        )}
-        <div className="display text-[11px] tracking-[0.4em] text-[#46e7ff]">
-          ZIVON // JARVIS-MK1
-        </div>
+      <div className="display text-[11px] tracking-[0.4em] text-[#46e7ff]">
+        ZIVON // JARVIS-MK1
       </div>
     </div>
   );
