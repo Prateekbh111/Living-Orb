@@ -122,9 +122,9 @@ export const extractors: Record<string, Record<string, Extractor>> = {
 Add to `.env.local`:
 
 ```
-MONGO_URI=mongodb+srv://...               # required for real data; absent → mock fallback
-JARVIS_ORG_DB=speakx                      # optional override; defaults to "speakx"
-JARVIS_POLL_MS=900000                     # optional; defaults to 15 min
+MONGO_URI=mongodb+srv://...                  # server-side; required for real data; absent → mock fallback
+JARVIS_ORG_DB=speakx                         # server-side; optional override; defaults to "speakx"
+NEXT_PUBLIC_JARVIS_POLL_MS=900000            # client-side (Next.js requires NEXT_PUBLIC_ prefix); optional; defaults to 15 min
 ```
 
 ## Non-goals
