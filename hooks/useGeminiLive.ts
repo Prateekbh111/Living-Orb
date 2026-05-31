@@ -120,7 +120,27 @@ export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
         if (p.text) setReply((r) => r + p.text);
       }
       const inT = msg.serverContent?.inputTranscription?.text;
-      if (inT) setTranscript((t) => t + inT);
+      if (inT) {
+        setTranscript((t) => t + inT);
+        // Server VAD mode: each transcription update means the server is
+        // still hearing user speech. Reschedule the thinking timer for
+        // ~500ms after the last transcription chunk — when transcription
+        // pauses, the server has stopped capturing user speech and is
+        // likely processing → flip to thinking until first audio arrives.
+        if (serverVadRef.current) {
+          if (thinkingTimerRef.current) {
+            window.clearTimeout(thinkingTimerRef.current);
+          }
+          thinkingTimerRef.current = window.setTimeout(() => {
+            const ctx = outputCtxRef.current;
+            const playing = ctx
+              ? playHeadRef.current > ctx.currentTime
+              : false;
+            if (!playing) setState("thinking");
+            thinkingTimerRef.current = null;
+          }, 500);
+        }
+      }
       if (msg.serverContent?.turnComplete) {
         const ctx = outputCtxRef.current;
         const remaining = ctx ? Math.max(0, playHeadRef.current - ctx.currentTime) : 0;
@@ -150,6 +170,8 @@ export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
           ? { handle: resumeHandleRef.current }
           : {},
         contextWindowCompression: { slidingWindow: {} },
+        // Used to surface "thinking" state in server-VAD mode — see handleMsg.
+        inputAudioTranscription: {},
         // Server-side VAD is on by default. When user disables it, send
         // automaticActivityDetection.disabled=true; client then drives turns
         // via activityStart/activityEnd from local VAD.
@@ -273,10 +295,10 @@ export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
                 sessionRef.current?.sendRealtimeInput({ activityEnd: {} });
               } catch {}
             }
-            // Only derive "thinking" if the user actually spoke for a meaningful
-            // duration. Short noise blips that trip the gate but don't produce
-            // a real utterance must NOT push the orb into thinking.
-            if (speechDuration >= MIN_SPEECH_MS) {
+            // Local-VAD-driven thinking derivation: ONLY in local VAD mode
+            // (server VAD mode uses server signals — see handleMsg). Also
+            // require sustained speech ≥300ms to ignore noise blips.
+            if (!serverVadRef.current && speechDuration >= MIN_SPEECH_MS) {
               if (thinkingTimerRef.current) {
                 window.clearTimeout(thinkingTimerRef.current);
               }
