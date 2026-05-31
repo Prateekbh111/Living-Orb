@@ -1,12 +1,11 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Cockpit } from "@/components/jarvis/Cockpit";
-import { fmt, pctDelta, seriesFor, useMockTelemetry } from "@/hooks/useMockTelemetry";
+import { useRealTelemetry, pctDelta, seriesFor } from "@/hooks/useRealTelemetry";
+import { useMockTelemetry, fmt as mockFmt, pctDelta as mockPctDelta, seriesFor as mockSeriesFor } from "@/hooks/useMockTelemetry";
 import { useLiveKitRoom } from "@/hooks/useLiveKitRoom";
 import type { LogEntry } from "@/components/jarvis/AgentLogTicker";
 
-// Disable LiveKit by appending ?solo=1 — useful when running HUD without
-// agent or env credentials.
 function useSoloFlag() {
   const [solo, setSolo] = useState(true);
   useEffect(() => {
@@ -16,52 +15,57 @@ function useSoloFlag() {
   return solo;
 }
 
+const fmtInr = (v: number | null) =>
+  v === null ? "—" : `₹${Math.round(v).toLocaleString("en-IN")}`;
+const fmtInt = (v: number | null) =>
+  v === null ? "—" : Math.round(v).toLocaleString("en-IN");
+const fmtPct = (v: number | null) =>
+  v === null ? "—" : `${v.toFixed(1)}%`;
+
 export default function JarvisPage() {
-  const { current, history, tickHz } = useMockTelemetry(2000, 60);
   const solo = useSoloFlag();
-  const { connected, agentPresent, audioLevel, publish, events, error } = useLiveKitRoom({
+  const real = useRealTelemetry(60);
+  const mock = useMockTelemetry(2000, 60);
+
+  // Use mock data when ?solo=1, OR when real source explicitly errored
+  // (e.g. MONGO_URI missing on the server).
+  const useMock = solo || real.error !== null;
+  const current = useMock ? null : real.current;
+  const history = useMock ? null : real.history;
+
+  const { connected, agentPresent, audioLevel, publish, events } = useLiveKitRoom({
     room: "jarvis-hud",
     enabled: !solo,
   });
 
   const [log, setLog] = useState<LogEntry[]>([]);
-  const lastNarrationRef = useRef<number>(0);
   const lastPublishedT = useRef<number>(0);
 
-  // Boot log (client-only)
   useEffect(() => {
     setLog([
       { t: Date.now(), text: "Boot sequence complete. Awaiting telemetry stream.", kind: "system" },
     ]);
   }, []);
 
-  // Surface connection errors to the log
   useEffect(() => {
-    if (!error) return;
-    setLog((prev) => [...prev, { t: Date.now(), text: `Link error: ${error}`, kind: "alert" }]);
-  }, [error]);
-
-  useEffect(() => {
-    if (solo) return;
+    if (!real.error) return;
     setLog((prev) => [
       ...prev,
-      { t: Date.now(), text: connected ? "LiveKit link established." : "LiveKit link down.", kind: "system" },
+      { t: Date.now(), text: `Real telemetry error: ${real.error}. Falling back to mock.`, kind: "alert" },
     ]);
-  }, [connected, solo]);
+  }, [real.error]);
 
-  // Publish telemetry to room data channel
   useEffect(() => {
-    if (!connected || solo) return;
+    if (!connected || solo || useMock || !current) return;
     if (current.t === lastPublishedT.current) return;
     lastPublishedT.current = current.t;
     publish({ type: "telemetry", ...current }).catch(() => {});
-  }, [current, connected, publish, solo]);
+  }, [current, connected, publish, solo, useMock]);
 
-  // Merge agent events into log
   useEffect(() => {
     if (events.length === 0) return;
     setLog((prev) => {
-      const knownTs = new Set(prev.map((e) => e.t));
+      const known = new Set(prev.map((e) => e.t));
       const additions = events
         .filter((e) => e.type === "log")
         .map((e) => ({
@@ -69,95 +73,41 @@ export default function JarvisPage() {
           text: typeof e.text === "string" ? e.text : JSON.stringify(e),
           kind: (e.kind as LogEntry["kind"]) ?? "narration",
         }))
-        .filter((e) => !knownTs.has(e.t));
+        .filter((e) => !known.has(e.t));
       return [...prev, ...additions].slice(-30);
     });
   }, [events]);
 
-  // Local narration fallback when agent is absent (solo mode or agent offline)
-  useEffect(() => {
-    if (agentPresent && !solo) return;
-    if (history.length < 6) return;
-    const now = Date.now();
-    if (now - lastNarrationRef.current < 15000) return;
-
-    type Key = "revenue" | "signups" | "mau" | "burn" | "runway" | "nps";
-    const keys: Key[] = ["revenue", "signups", "mau", "burn", "runway", "nps"];
-    const labels: Record<Key, string> = {
-      revenue: "MRR",
-      signups: "Signup velocity",
-      mau: "MAU",
-      burn: "Burn",
-      runway: "Runway",
-      nps: "NPS",
-    };
-    let strongest: { k: Key; d: number } | null = null;
-    for (const k of keys) {
-      const d = pctDelta(history, k);
-      if (!strongest || Math.abs(d) > Math.abs(strongest.d)) strongest = { k, d };
-    }
-    if (!strongest || Math.abs(strongest.d) < 1.5) return;
-    const dir = strongest.d >= 0 ? "up" : "down";
-    const sign = strongest.d >= 0 ? "+" : "";
-    const text = `${labels[strongest.k]} trending ${dir} ${sign}${strongest.d.toFixed(1)}% over last interval.`;
-    lastNarrationRef.current = now;
-    const entry: LogEntry = { t: now, text, kind: "narration" };
-    setLog((prev) => [...prev, entry].slice(-30));
-  }, [history, agentPresent, solo]);
-
   const orbIntensity = useMemo(() => {
     if (audioLevel > 0.02) return Math.min(1, audioLevel * 1.6);
-    // gentle ambient breath
     return 0.05 + 0.05 * Math.sin(Date.now() / 1200);
   }, [audioLevel]);
+
+  const metrics = useMock
+    ? {
+        revenue: { label: "MRR (mock)", value: mockFmt.usdFull(mock.current.revenue), unit: "/mo", delta: mockPctDelta(mock.history, "revenue"), history: mockSeriesFor(mock.history, "revenue") },
+        signups: { label: "Signups (mock)", value: mockFmt.int(mock.current.signups), delta: mockPctDelta(mock.history, "signups"), history: mockSeriesFor(mock.history, "signups") },
+        mau:     { label: "MAU (mock)", value: mockFmt.int(mock.current.mau), delta: mockPctDelta(mock.history, "mau"), history: mockSeriesFor(mock.history, "mau") },
+        burn:    { label: "Burn (mock)", value: mockFmt.usdFull(mock.current.burn), unit: "/mo", delta: mockPctDelta(mock.history, "burn"), history: mockSeriesFor(mock.history, "burn"), align: "right" as const },
+        runway:  { label: "Runway (mock)", value: mockFmt.mo(mock.current.runway), unit: "mo", delta: mockPctDelta(mock.history, "runway"), history: mockSeriesFor(mock.history, "runway"), align: "right" as const },
+        nps:     { label: "NPS (mock)", value: mockFmt.nps(mock.current.nps), delta: mockPctDelta(mock.history, "nps"), history: mockSeriesFor(mock.history, "nps"), align: "right" as const },
+      }
+    : {
+        revenue: { label: "MAU", value: fmtInt(current!.mau), delta: pctDelta(history!, "mau"), history: seriesFor(history!, "mau") },
+        signups: { label: "DAU", value: fmtInt(current!.dau), delta: pctDelta(history!, "dau"), history: seriesFor(history!, "dau") },
+        mau:     { label: "W1 RETENTION", value: fmtPct(current!.w1_retention), delta: pctDelta(history!, "w1_retention"), history: seriesFor(history!, "w1_retention") },
+        burn:    { label: "TRIAL → PAID", value: fmtPct(current!.conversion), delta: pctDelta(history!, "conversion"), history: seriesFor(history!, "conversion"), align: "right" as const },
+        runway:  { label: "REVENUE (INR)", value: fmtInr(current!.revenue), unit: "/mo", delta: pctDelta(history!, "revenue"), history: seriesFor(history!, "revenue"), align: "right" as const },
+        nps:     { label: "STREAK > 6 LESSONS", value: fmtPct(current!.streak), delta: pctDelta(history!, "streak"), history: seriesFor(history!, "streak"), align: "right" as const },
+      };
 
   return (
     <Cockpit
       connected={solo ? true : connected}
       agentActive={solo ? true : agentPresent}
-      tickRate={tickHz}
+      tickRate={useMock ? 0.5 : real.tickHz}
       orbIntensity={orbIntensity}
-      metrics={{
-        revenue: {
-          label: "MRR",
-          value: fmt.usdFull(current.revenue),
-          unit: "/mo",
-          delta: pctDelta(history, "revenue"),
-          history: seriesFor(history, "revenue"),
-        },
-        signups: {
-          label: "Signups (24h)",
-          value: fmt.int(current.signups),
-          delta: pctDelta(history, "signups"),
-          history: seriesFor(history, "signups"),
-        },
-        mau: {
-          label: "MAU",
-          value: fmt.int(current.mau),
-          delta: pctDelta(history, "mau"),
-          history: seriesFor(history, "mau"),
-        },
-        burn: {
-          label: "Burn",
-          value: fmt.usdFull(current.burn),
-          unit: "/mo",
-          delta: pctDelta(history, "burn"),
-          history: seriesFor(history, "burn"),
-        },
-        runway: {
-          label: "Runway",
-          value: fmt.mo(current.runway),
-          unit: "mo",
-          delta: pctDelta(history, "runway"),
-          history: seriesFor(history, "runway"),
-        },
-        nps: {
-          label: "NPS",
-          value: fmt.nps(current.nps),
-          delta: pctDelta(history, "nps"),
-          history: seriesFor(history, "nps"),
-        },
-      }}
+      metrics={metrics}
       log={log}
     />
   );
