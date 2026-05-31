@@ -38,3 +38,18 @@ export const sphereTight: ShapeFn = (out, i, n /* , t */) => {
   out.y = y * SPHERE_RADIUS;
   out.z = Math.sin(theta) * radius * SPHERE_RADIUS;
 };
+
+const TORUS_R = 1.2;
+const TORUS_r = 0.18;
+
+export const torus: ShapeFn = (out, i, n, t) => {
+  const u = (i / Math.max(1, n)) * Math.PI * 2; // around major ring
+  // hash so the minor ring angle is per-particle stable
+  const v = hash01(i) * Math.PI * 2;
+  // gentle breathing: ±5% major radius based on time
+  const R = TORUS_R * (1 + 0.05 * Math.sin(t * 0.9));
+  const rxz = R + TORUS_r * Math.cos(v);
+  out.x = rxz * Math.cos(u);
+  out.y = TORUS_r * Math.sin(v);
+  out.z = rxz * Math.sin(u);
+};

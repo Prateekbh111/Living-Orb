@@ -1,6 +1,6 @@
 // lib/__tests__/shapesV2.test.ts
 import { describe, it, expect } from "vitest";
-import { sphereTight, type Vec3Out } from "../shapesV2";
+import { sphereTight, torus, type Vec3Out } from "../shapesV2";
 
 describe("sphereTight", () => {
   it("places every particle on or inside r=0.55", () => {
@@ -18,5 +18,18 @@ describe("sphereTight", () => {
     sphereTight(a, 17, 200, 0);
     sphereTight(b, 17, 200, 0);
     expect(a).toEqual(b);
+  });
+});
+
+describe("torus", () => {
+  it("constrains particles to the XZ ring band (R=1.2, r=0.18)", () => {
+    const out: Vec3Out = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < 200; i++) {
+      torus(out, i, 200, 0);
+      const rXZ = Math.sqrt(out.x * out.x + out.z * out.z);
+      // distance from the ring centerline to the particle (in 3D)
+      const dRing = Math.sqrt((rXZ - 1.2) * (rXZ - 1.2) + out.y * out.y);
+      expect(dRing).toBeLessThanOrEqual(0.181);
+    }
   });
 });
