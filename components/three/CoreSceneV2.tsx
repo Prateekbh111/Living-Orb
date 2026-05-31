@@ -136,9 +136,13 @@ function Swarm({ state, level }: SwarmProps) {
   });
 
   return (
-    <instancedMesh ref={meshRef} args={[undefined, undefined, PARTICLE_COUNT]}>
+    <instancedMesh
+      ref={meshRef}
+      args={[undefined, undefined, PARTICLE_COUNT]}
+      frustumCulled={false}
+    >
       <tetrahedronGeometry args={[0.012, 0]} />
-      <meshBasicMaterial vertexColors toneMapped={false} />
+      <meshBasicMaterial toneMapped={false} />
     </instancedMesh>
   );
 }
