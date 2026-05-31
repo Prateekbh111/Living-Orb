@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Cockpit } from "@/components/jarvis/Cockpit";
 import { useRealTelemetry, pctDelta, seriesFor } from "@/hooks/useRealTelemetry";
 import {
@@ -8,35 +8,14 @@ import {
   pctDelta as mockPctDelta,
   seriesFor as mockSeriesFor,
 } from "@/hooks/useMockTelemetry";
-import { useLiveKitRoom } from "@/hooks/useLiveKitRoom";
+import { useGeminiLive } from "@/hooks/useGeminiLive";
 import type { LogEntry } from "@/components/jarvis/AgentLogTicker";
+import type { CoreState } from "@/lib/stateMachine";
+import type { AgentState } from "@/hooks/useLiveKitRoom";
 
-// The 6 cockpit slot keys are positional (legacy from the mock layout). Each
-// is bound to a real TelemetryFrame field via this map. Agent publishes
-// kpi_focus events using the real-frame key — we translate back to a slot key
-// when revealing.
 type SlotKey = "revenue" | "signups" | "mau" | "burn" | "runway" | "nps";
-type FrameKey =
-  | "mau"
-  | "dau_mau"
-  | "wau_mau"
-  | "w1_retention"
-  | "paid_users"
-  | "time_spent_per_dau";
 
-const SLOT_TO_FRAME: Record<SlotKey, FrameKey> = {
-  revenue: "mau",
-  signups: "dau_mau",
-  mau: "wau_mau",
-  burn: "w1_retention",
-  runway: "paid_users",
-  nps: "time_spent_per_dau",
-};
-const FRAME_TO_SLOT: Record<FrameKey, SlotKey> = Object.fromEntries(
-  Object.entries(SLOT_TO_FRAME).map(([s, f]) => [f, s]),
-) as Record<FrameKey, SlotKey>;
-
-const SOLO_ROTATION_MS = 4000; // simulated reveal cadence in mock mode
+const SOLO_ROTATION_MS = 4000;
 
 function useSoloFlag() {
   const [solo, setSolo] = useState(true);
@@ -54,6 +33,13 @@ const fmtPct = (v: number | null) =>
 const fmtMin = (v: number | null) =>
   v === null ? "—" : v.toFixed(1);
 
+// CoreState → AgentState. Treat "neutral" as "idle" for the HUD pill.
+function toAgentState(s: CoreState, enabled: boolean): AgentState {
+  if (!enabled) return "idle";
+  if (s === "neutral") return "idle";
+  return s;
+}
+
 export default function JarvisPage() {
   const solo = useSoloFlag();
   const real = useRealTelemetry(60);
@@ -63,16 +49,15 @@ export default function JarvisPage() {
   const current = useMock ? null : real.current;
   const history = useMock ? null : real.history;
 
-  const { connected, agentPresent, agentState, audioLevel, publish, events } = useLiveKitRoom({
-    room: "jarvis-hud",
-    enabled: !solo,
-  });
+  // Voice: Gemini Live (same as /).
+  const [serverVad] = useState(true);
+  const voice = useGeminiLive({ serverVad });
 
   // Solo/mock: cycle through the 4 states so the demo shows visual diff.
-  const [soloState, setSoloState] = useState<"idle" | "listening" | "thinking" | "speaking">("idle");
+  const [soloState, setSoloState] = useState<AgentState>("idle");
   useEffect(() => {
     if (!solo) return;
-    const order = ["listening", "thinking", "speaking", "idle"] as const;
+    const order: AgentState[] = ["listening", "thinking", "speaking", "idle"];
     let i = 0;
     setSoloState(order[0]);
     const id = setInterval(() => {
@@ -84,17 +69,14 @@ export default function JarvisPage() {
 
   const [log, setLog] = useState<LogEntry[]>([]);
   const [revealedSlots, setRevealedSlots] = useState<Set<SlotKey>>(new Set());
-  // pulseKeys retrigger a flash on already-revealed cards when re-narrated
   const [pulseKeys, setPulseKeys] = useState<Record<SlotKey, number>>({
     revenue: 0, signups: 0, mau: 0, burn: 0, runway: 0, nps: 0,
   });
-  const lastPublishedT = useRef<number>(0);
-  const lastFocusEventT = useRef<number>(0);
 
   // Boot log
   useEffect(() => {
     setLog([
-      { t: Date.now(), text: "Boot sequence complete. Awaiting Jarvis to call out metrics.", kind: "system" },
+      { t: Date.now(), text: "Boot sequence complete. Press SPACE or click WAKE to engage Jarvis.", kind: "system" },
     ]);
   }, []);
 
@@ -107,56 +89,23 @@ export default function JarvisPage() {
     ]);
   }, [real.error]);
 
-  // Publish telemetry to room (only when using real data)
+  // SPACE toggles voice
   useEffect(() => {
-    if (!connected || solo || useMock || !current) return;
-    if (current.t === lastPublishedT.current) return;
-    lastPublishedT.current = current.t;
-    publish({ type: "telemetry", ...current }).catch(() => {});
-  }, [current, connected, publish, solo, useMock]);
-
-  // Consume agent events: log + kpi_focus reveal
-  useEffect(() => {
-    if (events.length === 0) return;
-    const fresh = events.filter((e) => {
-      const t = typeof e.t === "number" ? e.t : 0;
-      return t > lastFocusEventT.current;
-    });
-    if (fresh.length === 0) return;
-    let maxT = lastFocusEventT.current;
-
-    setLog((prev) => {
-      const known = new Set(prev.map((e) => e.t));
-      const additions = fresh
-        .filter((e) => e.type === "log")
-        .map((e) => ({
-          t: typeof e.t === "number" ? e.t : Date.now(),
-          text: typeof e.text === "string" ? e.text : JSON.stringify(e),
-          kind: (e.kind as LogEntry["kind"]) ?? "narration",
-        }))
-        .filter((e) => !known.has(e.t));
-      return [...prev, ...additions].slice(-30);
-    });
-
-    for (const e of fresh) {
-      const t = typeof e.t === "number" ? e.t : 0;
-      if (t > maxT) maxT = t;
-      if (e.type !== "kpi_focus") continue;
-      const frameKey = e.slot as FrameKey;
-      const slot = FRAME_TO_SLOT[frameKey];
-      if (!slot) continue;
-      setRevealedSlots((prev) => {
-        const next = new Set(prev);
-        next.add(slot);
-        return next;
-      });
-      setPulseKeys((prev) => ({ ...prev, [slot]: (prev[slot] || 0) + 1 }));
-    }
-    lastFocusEventT.current = maxT;
-  }, [events]);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === "Space" && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault();
+        if (voice.enabled) voice.stop();
+        else voice.start();
+      } else if (e.code === "Escape" && voice.enabled) {
+        voice.stop();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [voice]);
 
   // Solo / mock mode: rotate reveals on a fixed cadence so the demo "speaks"
-  // even without an agent connected.
+  // even without a real voice session.
   useEffect(() => {
     if (!useMock) return;
     const order: SlotKey[] = ["revenue", "signups", "mau", "burn", "runway", "nps"];
@@ -180,10 +129,17 @@ export default function JarvisPage() {
     return () => clearInterval(id);
   }, [useMock]);
 
+  // Reveal all cards once voice goes enabled in real mode.
+  useEffect(() => {
+    if (!voice.enabled || solo) return;
+    setRevealedSlots(new Set(["revenue", "signups", "mau", "burn", "runway", "nps"]));
+  }, [voice.enabled, solo]);
+
   const orbIntensity = useMemo(() => {
-    if (audioLevel > 0.02) return Math.min(1, audioLevel * 1.6);
+    const lvl = voice.ttsLevel;
+    if (lvl > 0.02) return Math.min(1, lvl * 1.6);
     return 0.05 + 0.05 * Math.sin(Date.now() / 1200);
-  }, [audioLevel]);
+  }, [voice.ttsLevel]);
 
   const baseCards: Record<SlotKey, ReturnType<typeof buildMockCard> | ReturnType<typeof buildRealCard>> = useMock
     ? {
@@ -212,16 +168,64 @@ export default function JarvisPage() {
     nps:     { ...baseCards.nps,     revealed: revealedSlots.has("nps"),     pulseKey: pulseKeys.nps },
   };
 
+  const liveAgentState = toAgentState(voice.state, voice.enabled);
+  const agentState: AgentState = solo ? soloState : liveAgentState;
+
+  const stateToCore = (s: AgentState): CoreState => (s === "idle" ? "neutral" : s);
+
   return (
-    <Cockpit
-      connected={solo ? true : connected}
-      agentActive={solo ? true : agentPresent}
-      agentState={solo ? soloState : agentState}
-      tickRate={useMock ? 0.5 : real.tickHz}
-      orbIntensity={orbIntensity}
-      metrics={metrics}
-      log={log}
-    />
+    <div className="relative w-full h-screen overflow-hidden bg-black">
+      <Cockpit
+        connected={solo ? true : voice.enabled}
+        agentActive={solo ? true : voice.enabled}
+        agentState={agentState}
+        tickRate={useMock ? 0.5 : real.tickHz}
+        orbIntensity={orbIntensity}
+        metrics={metrics}
+        log={log}
+      />
+
+      {/* Top-right control strip — wake/stop + force-state buttons */}
+      <div className="absolute top-3 right-4 z-30 flex items-center gap-2 select-none">
+        <div className="flex items-center gap-1 mr-2">
+          {(["idle", "listening", "thinking", "speaking"] as const).map((s) => {
+            const active = agentState === s;
+            return (
+              <button
+                key={s}
+                type="button"
+                onClick={() => voice.forceState(stateToCore(s))}
+                className="font-mono text-[9px] tracking-[0.18em] uppercase px-2 py-1 rounded-md border transition-colors"
+                style={{
+                  color: active ? "#46e7ff" : "rgba(127,217,255,0.55)",
+                  borderColor: active ? "#46e7ff99" : "rgba(70,231,255,0.2)",
+                  background: active ? "rgba(70,231,255,0.12)" : "rgba(255,255,255,0.02)",
+                }}
+              >
+                {s}
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          disabled={voice.connecting}
+          onClick={() => {
+            if (voice.enabled) voice.stop();
+            else voice.start();
+          }}
+          className="font-mono text-[10px] tracking-[0.25em] uppercase px-3 py-1.5 rounded-md border border-[#46e7ff]/50 bg-[#46e7ff]/10 text-[#46e7ff] hover:bg-[#46e7ff]/20 transition-colors disabled:opacity-60"
+        >
+          {voice.connecting ? "…" : voice.enabled ? "STOP" : "WAKE"}
+        </button>
+      </div>
+
+      {voice.error && (
+        <div className="absolute top-16 right-4 z-30 max-w-sm rounded-md border border-red-400/40 bg-red-900/40 backdrop-blur px-3 py-2 font-mono text-[10px] tracking-[0.18em] uppercase text-red-200">
+          {voice.error}
+        </div>
+      )}
+    </div>
   );
 }
 
