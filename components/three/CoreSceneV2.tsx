@@ -50,6 +50,9 @@ function Swarm({ state, level }: SwarmProps) {
   // We need a separate ref to remember the previous state for sampling each frame.
   const prevStateForFrame = useRef<V2State>(state);
 
+  // smoothed level so amplitude scaling doesn't twitch
+  const smoothLevel = useRef({ v: 0 });
+
   // On state change: tween morph 0→1, hue cross-fade, brief scale-pulse.
   useEffect(() => {
     const prevState = prevStateRef.current;
@@ -88,17 +91,27 @@ function Swarm({ state, level }: SwarmProps) {
     const toState = state;
     const sc = scalePulse.current.v;
 
+    // smooth audio level
+    smoothLevel.current.v += (level - smoothLevel.current.v) * 0.2;
+    const lvl = smoothLevel.current.v;
+
+    // Per-state position scaling driven by audio:
+    //   speaking: rings expand outward up to +14%
+    //   listening: torus breathes wider up to +6%
+    //   neutral/thinking: no audio reaction
+    let posScale = 1;
+    if (toState === "speaking") posScale = 1 + lvl * 0.14;
+    else if (toState === "listening") posScale = 1 + lvl * 0.06;
+
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       shapeV2(prev, fromState, i, PARTICLE_COUNT, time);
       shapeV2(next, toState, i, PARTICLE_COUNT, time);
 
-      // ease in/out morph blend
       const e = t * t * (3 - 2 * t); // smoothstep
-      const tx = prev.x + (next.x - prev.x) * e;
-      const ty = prev.y + (next.y - prev.y) * e;
-      const tz = prev.z + (next.z - prev.z) * e;
+      const tx = (prev.x + (next.x - prev.x) * e) * posScale;
+      const ty = (prev.y + (next.y - prev.y) * e) * posScale;
+      const tz = (prev.z + (next.z - prev.z) * e) * posScale;
 
-      // smooth current → target
       const idx = i * 3;
       positions[idx]     += (tx - positions[idx])     * 0.18;
       positions[idx + 1] += (ty - positions[idx + 1]) * 0.18;
@@ -114,17 +127,13 @@ function Swarm({ state, level }: SwarmProps) {
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
 
-      // light shimmer brightness from per-particle hash
-      const lightness = 0.45 + 0.15 * Math.sin(time * 2 + i);
-      color.setHSL(hue.current.v, 0.75, Math.max(0.15, Math.min(0.85, lightness)));
+      const lightness = 0.45 + 0.15 * Math.sin(time * 2 + i) + lvl * 0.08;
+      color.setHSL(hue.current.v, 0.75, Math.max(0.15, Math.min(0.95, lightness)));
       mesh.setColorAt(i, color);
     }
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   });
-
-  // suppress unused-param warning for `level` — used in Task 8
-  void level;
 
   return (
     <instancedMesh ref={meshRef} args={[undefined, undefined, PARTICLE_COUNT]}>
