@@ -43,6 +43,7 @@ export function useGeminiLive() {
   // Prevents flicker during inter-word pauses.
   const lastLoudAtRef = useRef<number>(0);
   const userSpeakingRef = useRef<boolean>(false);
+  const thinkingTimerRef = useRef<number | null>(null);
 
   const tickTtsLevel = useCallback(() => {
     const a = analyserRef.current;
@@ -63,6 +64,10 @@ export function useGeminiLive() {
     const ctx = outputCtxRef.current;
     const analyser = analyserRef.current;
     if (!ctx || !analyser) return;
+    if (thinkingTimerRef.current) {
+      window.clearTimeout(thinkingTimerRef.current);
+      thinkingTimerRef.current = null;
+    }
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -234,6 +239,20 @@ export function useGeminiLive() {
           ) {
             userSpeakingRef.current = false;
             setUserSpeaking(false);
+            // Start thinking timer — if no audio chunk arrives in 250ms,
+            // surface "thinking" so the orb shows the processing state.
+            if (thinkingTimerRef.current) {
+              window.clearTimeout(thinkingTimerRef.current);
+            }
+            thinkingTimerRef.current = window.setTimeout(() => {
+              // Only flip to thinking if we're still in listening with no playback.
+              const ctx = outputCtxRef.current;
+              const playing = ctx
+                ? playHeadRef.current > ctx.currentTime
+                : false;
+              if (!playing) setState("thinking");
+              thinkingTimerRef.current = null;
+            }, 250);
           }
         }
       };
@@ -247,6 +266,10 @@ export function useGeminiLive() {
 
   const stop = useCallback(async () => {
     wantOpenRef.current = false;
+    if (thinkingTimerRef.current) {
+      window.clearTimeout(thinkingTimerRef.current);
+      thinkingTimerRef.current = null;
+    }
     resumeHandleRef.current = null;
     setConnecting(false);
     try {
