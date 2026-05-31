@@ -82,7 +82,7 @@ export function extractFrame(docs: CachedDoc[]): TelemetryFrame {
     const doc = bySlug.get(slug);
     if (!doc) continue;
     for (const [field, fn] of Object.entries(fields)) {
-      (frame as Record<string, number | null>)[field] = fn(doc.rows);
+      (frame as unknown as Record<string, number | null>)[field] = fn(doc.rows);
     }
   }
   return frame;
