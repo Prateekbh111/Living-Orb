@@ -12,8 +12,13 @@ export interface RealTelemetrySeries {
 }
 
 const EMPTY: TelemetryFrame = {
-  t: 0, mau: null, dau: null, w1_retention: null,
-  conversion: null, revenue: null, streak: null,
+  t: 0,
+  mau: null,
+  dau_mau: null,
+  wau_mau: null,
+  w1_retention: null,
+  paid_users: null,
+  time_spent_per_dau: null,
 };
 
 export function useRealTelemetry(historyLen = 60): RealTelemetrySeries {
