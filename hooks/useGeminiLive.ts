@@ -53,6 +53,9 @@ export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
   // Prevents flicker during inter-word pauses.
   const lastLoudAtRef = useRef<number>(0);
   const userSpeakingRef = useRef<boolean>(false);
+  // Timestamp of the rising edge — used to ignore short noise blips when
+  // deciding whether to schedule the "thinking" derivation.
+  const speakStartAtRef = useRef<number>(0);
   const thinkingTimerRef = useRef<number | null>(null);
 
   const tickTtsLevel = useCallback(() => {
@@ -238,16 +241,19 @@ export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
           const a = Math.abs(v);
           if (a > peak) peak = a;
         }
-        const TRIGGER = 2500;
-        const RELEASE = 1000;
+        const TRIGGER = 4000;       // higher: ignore typing/clicks/HVAC
+        const RELEASE = 1500;
         const HANGOVER_MS = 350;
+        const MIN_SPEECH_MS = 300;  // sustained speech needed before
+                                    // we trust the userSpeaking flip and
+                                    // schedule the thinking derivation
         const now = performance.now();
         if (peak > TRIGGER) {
           lastLoudAtRef.current = now;
           if (!userSpeakingRef.current) {
             userSpeakingRef.current = true;
+            speakStartAtRef.current = now;
             setUserSpeaking(true);
-            // Manual VAD mode: tell Gemini the user started talking
             if (!serverVadRef.current) {
               try {
                 sessionRef.current?.sendRealtimeInput({ activityStart: {} });
@@ -259,28 +265,30 @@ export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
             userSpeakingRef.current &&
             now - lastLoudAtRef.current >= HANGOVER_MS
           ) {
+            const speechDuration = now - speakStartAtRef.current;
             userSpeakingRef.current = false;
             setUserSpeaking(false);
-            // Manual VAD mode: tell Gemini the user stopped talking
             if (!serverVadRef.current) {
               try {
                 sessionRef.current?.sendRealtimeInput({ activityEnd: {} });
               } catch {}
             }
-            // Start thinking timer — if no audio chunk arrives in 250ms,
-            // surface "thinking" so the orb shows the processing state.
-            if (thinkingTimerRef.current) {
-              window.clearTimeout(thinkingTimerRef.current);
+            // Only derive "thinking" if the user actually spoke for a meaningful
+            // duration. Short noise blips that trip the gate but don't produce
+            // a real utterance must NOT push the orb into thinking.
+            if (speechDuration >= MIN_SPEECH_MS) {
+              if (thinkingTimerRef.current) {
+                window.clearTimeout(thinkingTimerRef.current);
+              }
+              thinkingTimerRef.current = window.setTimeout(() => {
+                const ctx = outputCtxRef.current;
+                const playing = ctx
+                  ? playHeadRef.current > ctx.currentTime
+                  : false;
+                if (!playing) setState("thinking");
+                thinkingTimerRef.current = null;
+              }, 250);
             }
-            thinkingTimerRef.current = window.setTimeout(() => {
-              // Only flip to thinking if we're still in listening with no playback.
-              const ctx = outputCtxRef.current;
-              const playing = ctx
-                ? playHeadRef.current > ctx.currentTime
-                : false;
-              if (!playing) setState("thinking");
-              thinkingTimerRef.current = null;
-            }, 250);
           }
         }
       };
