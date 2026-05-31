@@ -15,12 +15,12 @@ function useSoloFlag() {
   return solo;
 }
 
-const fmtInr = (v: number | null) =>
-  v === null ? "—" : `₹${Math.round(v).toLocaleString("en-IN")}`;
 const fmtInt = (v: number | null) =>
   v === null ? "—" : Math.round(v).toLocaleString("en-IN");
 const fmtPct = (v: number | null) =>
   v === null ? "—" : `${v.toFixed(1)}%`;
+const fmtMin = (v: number | null) =>
+  v === null ? "—" : v.toFixed(1);
 
 export default function JarvisPage() {
   const solo = useSoloFlag();
@@ -94,11 +94,11 @@ export default function JarvisPage() {
       }
     : {
         revenue: { label: "MAU", value: fmtInt(current!.mau), delta: pctDelta(history!, "mau"), history: seriesFor(history!, "mau") },
-        signups: { label: "DAU", value: fmtInt(current!.dau), delta: pctDelta(history!, "dau"), history: seriesFor(history!, "dau") },
-        mau:     { label: "W1 RETENTION", value: fmtPct(current!.w1_retention), delta: pctDelta(history!, "w1_retention"), history: seriesFor(history!, "w1_retention") },
-        burn:    { label: "TRIAL → PAID", value: fmtPct(current!.conversion), delta: pctDelta(history!, "conversion"), history: seriesFor(history!, "conversion"), align: "right" as const },
-        runway:  { label: "REVENUE (INR)", value: fmtInr(current!.revenue), unit: "/mo", delta: pctDelta(history!, "revenue"), history: seriesFor(history!, "revenue"), align: "right" as const },
-        nps:     { label: "STREAK > 6 LESSONS", value: fmtPct(current!.streak), delta: pctDelta(history!, "streak"), history: seriesFor(history!, "streak"), align: "right" as const },
+        signups: { label: "DAU / MAU", value: fmtPct(current!.dau_mau), delta: pctDelta(history!, "dau_mau"), history: seriesFor(history!, "dau_mau") },
+        mau:     { label: "WAU / MAU", value: fmtPct(current!.wau_mau), delta: pctDelta(history!, "wau_mau"), history: seriesFor(history!, "wau_mau") },
+        burn:    { label: "W1 RETENTION", value: fmtPct(current!.w1_retention), delta: pctDelta(history!, "w1_retention"), history: seriesFor(history!, "w1_retention"), align: "right" as const },
+        runway:  { label: "PAID USERS", value: fmtInt(current!.paid_users), delta: pctDelta(history!, "paid_users"), history: seriesFor(history!, "paid_users"), align: "right" as const },
+        nps:     { label: "TIME / DAU", value: fmtMin(current!.time_spent_per_dau), unit: "min", delta: pctDelta(history!, "time_spent_per_dau"), history: seriesFor(history!, "time_spent_per_dau"), align: "right" as const },
       };
 
   return (

@@ -1,8 +1,18 @@
+// lib/jarvis/kpiExtractors.ts
+// Pure helpers + per-query extractors. Mongo docs are keyed by query_id (`_id`
+// in the cached_queries collection), so extractors are keyed by query_id too.
+// Field names below match the actual Redash row schemas probed on 2026-05-15.
+
 import type { TelemetryFrame } from "./types";
 
 export type Row = Record<string, unknown>;
 
-const DATE_COLUMNS = ["date", "Date", "month", "Month", "week", "Week", "week_start", "day", "period"];
+const DATE_COLUMNS = [
+  "date", "Date",
+  "month", "Month", "Month_", "_Month",
+  "week", "Week", "week_", "week_start", "week_start_date",
+  "day", "period",
+];
 
 function rowDate(row: Row): number | null {
   for (const k of DATE_COLUMNS) {
@@ -41,47 +51,54 @@ export function latestNumeric(rows: Row[], candidates: string[]): number | null 
   return null;
 }
 
+// Query IDs come from the Investor Dashboard catalog (zivon-core
+// internal/api/investordashboard/queries.go). Don't change these — they're
+// the Redash query primary keys.
+export const QUERY_IDS = {
+  engagementDauWauMau: 1809,
+  retentionWowAppOpen: 1800,
+} as const;
+
+export const NEEDED_QUERY_IDS: number[] = Object.values(QUERY_IDS);
+
 type Extractor = (rows: Row[]) => number | null;
 
-// IMPORTANT: candidate arrays below are placeholders. To be replaced with
-// the exact column names from Redash, recorded in
-// docs/superpowers/notes/2026-05-31-jarvis-redash-row-schemas.md when the
-// Mongo probe step is run.
-export const extractors: Record<string, Record<string, Extractor>> = {
-  "engagement-dau-wau-mau": {
-    mau: (rows) => latestNumeric(rows, ["mau", "MAU", "monthly_active_users"]),
-    dau: (rows) => latestNumeric(rows, ["dau", "DAU", "daily_active_users"]),
+// Per-query extractors. Each Redash query produces multiple KPIs.
+export const extractorsByQueryId: Record<number, Record<keyof Omit<TelemetryFrame, "t">, Extractor> | Partial<Record<keyof Omit<TelemetryFrame, "t">, Extractor>>> = {
+  [QUERY_IDS.engagementDauWauMau]: {
+    mau: (rows) => latestNumeric(rows, ["App Open MAU"]),
+    dau_mau: (rows) => latestNumeric(rows, ["DAU/MAU"]),
+    wau_mau: (rows) => latestNumeric(rows, ["WAU/MAU"]),
+    paid_users: (rows) => latestNumeric(rows, ["Paid Users"]),
+    time_spent_per_dau: (rows) => latestNumeric(rows, ["Time Spent/DAU"]),
   },
-  "retention-wow-app-open": {
-    w1_retention: (rows) => latestNumeric(rows, ["w1", "W1", "%_w1", "W1 %"]),
-  },
-  "green-share-weekly": {
-    conversion: (rows) => latestNumeric(rows, ["conversion_pct", "% Conversion", "trial_to_paid"]),
-  },
-  "top-metrics-inr": {
-    revenue: (rows) => latestNumeric(rows, ["revenue_inr", "Revenue", "mrr_inr"]),
-  },
-  "engagement-streaks-gt6": {
-    streak: (rows) => latestNumeric(rows, ["gt6_pct", "Gt 6", "%_gt6"]),
+  [QUERY_IDS.retentionWowAppOpen]: {
+    w1_retention: (rows) => latestNumeric(rows, ["w1_users"]),
   },
 };
 
 export interface CachedDoc {
-  slug: string;
+  queryId: number;
   rows: Row[];
 }
 
 export function extractFrame(docs: CachedDoc[]): TelemetryFrame {
   const frame: TelemetryFrame = {
     t: Date.now(),
-    mau: null, dau: null, w1_retention: null,
-    conversion: null, revenue: null, streak: null,
+    mau: null,
+    dau_mau: null,
+    wau_mau: null,
+    w1_retention: null,
+    paid_users: null,
+    time_spent_per_dau: null,
   };
-  const bySlug = new Map(docs.map((d) => [d.slug, d]));
-  for (const [slug, fields] of Object.entries(extractors)) {
-    const doc = bySlug.get(slug);
+  const byId = new Map(docs.map((d) => [d.queryId, d]));
+  for (const [idStr, fields] of Object.entries(extractorsByQueryId)) {
+    const id = Number(idStr);
+    const doc = byId.get(id);
     if (!doc) continue;
     for (const [field, fn] of Object.entries(fields)) {
+      if (!fn) continue;
       (frame as unknown as Record<string, number | null>)[field] = fn(doc.rows);
     }
   }

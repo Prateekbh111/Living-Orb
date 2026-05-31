@@ -131,6 +131,23 @@ html, body {
 
 .flicker { animation: flicker 4s ease-in-out infinite; }
 
+/* Accessibility: visible focus ring on dark UI */
+:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  .flicker { animation: none !important; }
+  .scanline { opacity: 0.2; }
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: var(--font-sans);
