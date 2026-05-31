@@ -85,13 +85,13 @@ export function useMockTelemetry(intervalMs = 2000, historyLen = 60): TelemetryS
   return { current: frame, history, tickHz: 1000 / intervalMs };
 }
 
-// formatters
+// formatters — INR (lakh / crore grouping)
 export const fmt = {
   usd: (v: number) =>
-    v >= 1000 ? `$${(v / 1000).toFixed(1)}k` : `$${v.toFixed(0)}`,
+    v >= 1000 ? `₹${(v / 1000).toFixed(1)}k` : `₹${v.toFixed(0)}`,
   usdFull: (v: number) =>
-    `$${Math.round(v).toLocaleString("en-US")}`,
-  int: (v: number) => Math.round(v).toLocaleString("en-US"),
+    `₹${Math.round(v).toLocaleString("en-IN")}`,
+  int: (v: number) => Math.round(v).toLocaleString("en-IN"),
   mo: (v: number) => v.toFixed(1),
   nps: (v: number) => Math.round(v).toString(),
 };
