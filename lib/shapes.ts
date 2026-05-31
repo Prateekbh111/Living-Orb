@@ -26,18 +26,24 @@ export interface ShapeParams {
   particleSize: number;
   particleSpin: number;
   particleBrightness: number;
+  count: number;
+  hueLock: boolean;
+  hueOverride: number;
 }
 
 export const DEFAULT_SHAPE: ShapeParams = {
   kind: "sphere",
   scale: 1.2,
   activity: 2.6,
-  complexity: 11.0,
+  complexity: 7.0,
   separation: 0,
   particleKind: "tetra",
   particleSize: 0.007,
   particleSpin: 0.6,
   particleBrightness: 1.0,
+  count: 9000,
+  hueLock: false,
+  hueOverride: 0.52,
 };
 
 export const PARTICLE_KINDS: ParticleKind[] = [

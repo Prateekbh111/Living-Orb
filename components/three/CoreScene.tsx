@@ -22,11 +22,13 @@ gsap.registerPlugin(useGSAP);
 // Primary hue per state (HSL hue in 0..1). Drives swarm color.
 // Hue in 0..1 (HSL). Cyan #46e7ff = 187° ≈ 0.52. Matches the HUD card
 // border/accent so the orb and cards read as one palette.
+// Distinct hue per state so each reads at a glance.
+// neutral=teal-cyan, listening=cyan, thinking=violet, speaking=amber.
 const stateHue: Record<CoreState, number> = {
-  neutral: 0.52,
+  neutral: 0.48,
   listening: 0.52,
-  thinking: 0.55,   // slight shift toward teal
-  speaking: 0.5,    // slight shift toward azure
+  thinking: 0.72,
+  speaking: 0.10,
 };
 
 interface VoiceSwarmProps {
@@ -37,7 +39,9 @@ interface VoiceSwarmProps {
   dynamicFn?: ParticleFn | null;
 }
 
-function VoiceSwarm({ state, level, shape, count = 9000, dynamicFn }: VoiceSwarmProps) {
+function VoiceSwarm({ state, level, shape, count: countProp, dynamicFn }: VoiceSwarmProps) {
+  // Particle count comes from shape.count (clamped 200..20000). Fallback prop kept for callers.
+  const count = Math.max(200, Math.min(20000, Math.round(shape.count ?? countProp ?? 9000)));
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const fitRef = useRef({ cx: 0, cy: 0, cz: 0, scale: 1 });
 
@@ -114,15 +118,17 @@ function VoiceSwarm({ state, level, shape, count = 9000, dynamicFn }: VoiceSwarm
   }, [dynamicFn, count]);
 
   useEffect(() => {
-    // hue eases across color wheel (shortest path)
+    // hue eases across color wheel. When hueLock is enabled, lock to override
+    // regardless of state.
+    const hueTarget = shape.hueLock ? shape.hueOverride : stateHue[state];
     gsap.to(hue.current, {
-      v: stateHue[state],
+      v: hueTarget,
       duration: 1.1,
       ease: "power2.inOut",
     });
     // activity multiplier — assistant "wakes up"
     const aTgt =
-      state === "speaking" ? 1.8 : state === "listening" ? 1.4 : state === "thinking" ? 2.2 : 1.0;
+      state === "thinking" ? 2.6 : state === "listening" ? 1.3 : state === "speaking" ? 1.3 : 0.0;
     gsap.to(activityMul.current, { v: aTgt, duration: 0.9, ease: "power2.out" });
     // gentle expand pulse on state enter — "breath" + "wake punch"
     gsap.fromTo(
@@ -130,7 +136,7 @@ function VoiceSwarm({ state, level, shape, count = 9000, dynamicFn }: VoiceSwarm
       { v: 1.12 },
       { v: 1.0, duration: 1.3, ease: "elastic.out(1, 0.55)" },
     );
-  }, [state]);
+  }, [state, shape.hueLock, shape.hueOverride]);
 
   useFrame(({ clock }) => {
     const mesh = meshRef.current;
@@ -138,11 +144,22 @@ function VoiceSwarm({ state, level, shape, count = 9000, dynamicFn }: VoiceSwarm
     const time = clock.elapsedTime;
     const lvl = smoothedLevel.current.v;
     const huev = hue.current.v;
-    const act = shape.activity * activityMul.current.v * (1 + lvl * 1.4);
+    const actMul = activityMul.current.v;
+    const act = shape.activity * actMul * (1 + lvl * 1.4);
     const scl = shape.scale * expand.current.v * (1 + lvl * 0.18);
     const sep = shape.separation;
-    const cx = shape.complexity;
+    // Speaking: oscillate complexity 11↔28 fast (triangle wave both directions)
+    // to simulate vocal modulation. Other states use shape's baseline complexity.
+    let cx = shape.complexity;
+    if (state === "speaking") {
+      const period = 0.35; // seconds for one 11→28→11 sweep — very fast
+      const phase = (time % period) / period; // 0..1
+      const tri = phase < 0.5 ? phase * 2 : 2 - phase * 2; // 0→1→0
+      cx = 11 + tri * (28 - 11);
+    }
     const lvlBoost = lvl;
+    // Gate ambient motion (jiggle + wave) by state activity so neutral truly freezes.
+    const motionGate = Math.min(1, actMul);
 
     const noopN = () => 0;
     const noopV = () => {};
@@ -211,11 +228,11 @@ function VoiceSwarm({ state, level, shape, count = 9000, dynamicFn }: VoiceSwarm
       const sinF = Math.sin(firingPhase);
       const spike = sinF > 0 ? Math.pow(sinF, 40) : 0;
 
-      // travelling wave on vertical axis
-      const wave = (Math.sin(y * 1.8 - time * 1.8) + 1.0) * 0.5;
+      // travelling wave on vertical axis (gated by state activity)
+      const wave = (Math.sin(y * 1.8 - time * 1.8) + 1.0) * 0.5 * motionGate;
 
-      // micro jiggle (non-tract neurons)
-      const jiggle = 0.012 * (1.0 - isTract) * (1.0 + lvlBoost * 2.5);
+      // micro jiggle (non-tract neurons) — gated so neutral fully freezes
+      const jiggle = 0.012 * (1.0 - isTract) * (1.0 + lvlBoost * 2.5) * motionGate;
       const jX = Math.sin(time * 5.0 + i) * jiggle;
       const jY = Math.cos(time * 6.2 + i * 2.0) * jiggle;
       const jZ = Math.sin(time * 4.1 - i) * jiggle;

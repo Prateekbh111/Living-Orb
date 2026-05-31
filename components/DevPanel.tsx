@@ -168,6 +168,72 @@ export function DevPanel({ shape, onChange, onClose }: DevPanelProps) {
         ))}
       </div>
 
+      {/* COUNT + HUE controls */}
+      <div className="mt-4 pt-3 border-t border-white/8">
+        <div className="text-[10px] tracking-[0.32em] text-cyan-200/80 mb-2">
+          RENDER
+        </div>
+
+        <label className="block mb-3">
+          <div className="flex items-center justify-between text-[9px] tracking-[0.28em] text-white/55 mb-1">
+            <span>PARTICLES</span>
+            <span className="text-white/80 tabular-nums">{shape.count}</span>
+          </div>
+          <input
+            type="range"
+            min={500}
+            max={20000}
+            step={100}
+            value={shape.count}
+            onChange={(e) =>
+              onChange({ ...shape, count: parseInt(e.target.value, 10) })
+            }
+            className="w-full accent-cyan-300"
+          />
+        </label>
+
+        <button
+          type="button"
+          onClick={() => onChange({ ...shape, hueLock: !shape.hueLock })}
+          className={
+            "w-full text-[10px] tracking-[0.2em] uppercase rounded-md border px-2 py-1.5 transition-colors mb-2 " +
+            (shape.hueLock
+              ? "border-cyan-300/60 bg-cyan-300/10 text-cyan-100"
+              : "border-white/10 bg-white/[0.03] text-white/65 hover:text-white hover:border-white/25")
+          }
+        >
+          {shape.hueLock ? "● HUE LOCKED" : "○ HUE FOLLOWS STATE"}
+        </button>
+
+        {shape.hueLock && (
+          <label className="block">
+            <div className="flex items-center justify-between text-[9px] tracking-[0.28em] text-white/55 mb-1">
+              <span>HUE</span>
+              <span
+                className="tabular-nums px-1.5 py-0.5 rounded"
+                style={{
+                  background: `hsl(${shape.hueOverride * 360} 70% 50%)`,
+                  color: "#000",
+                }}
+              >
+                {shape.hueOverride.toFixed(2)}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={shape.hueOverride}
+              onChange={(e) =>
+                onChange({ ...shape, hueOverride: parseFloat(e.target.value) })
+              }
+              className="w-full accent-cyan-300"
+            />
+          </label>
+        )}
+      </div>
+
       <div className="mt-3 pt-3 border-t border-white/8 flex items-center justify-between text-[9px] tracking-[0.25em] text-white/40">
         <span>
           Press <span className="text-white/70">`</span> to toggle

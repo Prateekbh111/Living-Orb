@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useReducedMotion } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import { useLiveKitVoice } from "@/hooks/useLiveKitVoice";
+import { useGeminiLive as useLiveKitVoice } from "@/hooks/useGeminiLive";
 import { useMicLevel } from "@/hooks/useMicLevel";
 import { stateColor, stateLabel, type CoreState } from "@/lib/stateMachine";
 import { DEFAULT_SHAPE, type ShapeParams } from "@/lib/shapes";
@@ -108,7 +108,10 @@ export default function Page() {
   return (
     <main className="relative h-screen w-full overflow-hidden bg-[#03060c]">
       {/* 3D scene */}
-      <div className="fixed inset-0 w-screen h-screen">
+      <div
+        className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
+        style={{ width: "90vw", height: "90vh" }}
+      >
         <CoreScene state={state} level={level} shape={shape} dynamicFn={voice.dynamicFn} />
       </div>
 
@@ -155,6 +158,17 @@ export default function Page() {
         >
           {voice.enabled ? "MIC LIVE" : "MIC OFF"}
         </span>
+        <button
+          type="button"
+          onClick={() => setShowDev((v) => !v)}
+          aria-label="Toggle dev panel"
+          className="ml-1 w-9 h-9 rounded-md border border-white/15 bg-white/[0.04] backdrop-blur-sm flex items-center justify-center text-white/60 hover:text-white hover:border-white/35 transition-colors"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
       </div>
 
       {/* First-run onboarding card */}
@@ -210,39 +224,6 @@ export default function Page() {
         </div>
       )}
 
-      {/* Transcript panel */}
-      <div className="absolute bottom-32 left-1/2 -translate-x-1/2 z-20 w-full max-w-2xl px-6 min-h-[120px] flex flex-col gap-3 pointer-events-none">
-        {voice.transcript ? (
-          <div className="text-right">
-            <div className="font-mono text-[10px] uppercase tracking-[0.32em] text-cyan-300/70 mb-1">
-              YOU
-            </div>
-            <div className="text-base text-white/90 leading-snug">
-              {voice.transcript}
-            </div>
-          </div>
-        ) : voice.enabled && !voice.reply ? (
-          <div className="text-right">
-            <div className="font-mono text-[10px] uppercase tracking-[0.32em] text-white/35 mb-1">
-              TRY
-            </div>
-            <div className="text-sm text-white/45 leading-snug italic">
-              "{EXAMPLES[Math.floor(Date.now() / 8000) % EXAMPLES.length]}"
-            </div>
-          </div>
-        ) : null}
-
-        {voice.reply && (
-          <div className="text-left">
-            <div className="font-mono text-[10px] uppercase tracking-[0.32em] text-amber-300/80 mb-1">
-              JARVIS
-            </div>
-            <div className="text-base text-white/85 leading-snug">
-              {voice.reply}
-            </div>
-          </div>
-        )}
-      </div>
 
       {/* Plain-language state label + control */}
       <div className="absolute bottom-10 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-3">
@@ -256,14 +237,24 @@ export default function Page() {
         <Button
           variant={voice.enabled ? "destructive" : "default"}
           size="lg"
+          disabled={voice.connecting}
           onClick={() => {
             if (voice.enabled) voice.stop();
             else wake();
           }}
-          className="font-mono tracking-[0.25em] uppercase rounded-full px-8 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#03060c]"
+          className="font-mono tracking-[0.25em] uppercase rounded-full px-8 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#03060c] disabled:opacity-100"
           aria-label={voice.enabled ? "Stop Zivon" : "Wake Zivon"}
         >
-          {voice.enabled ? "Stop" : "Wake Jarvis"}
+          {voice.connecting ? (
+            <span className="flex items-center gap-2">
+              <span className="inline-block w-3 h-3 rounded-full border-2 border-current border-t-transparent animate-spin" />
+              Connecting
+            </span>
+          ) : voice.enabled ? (
+            "Stop"
+          ) : (
+            "Wake Jarvis"
+          )}
         </Button>
         <span className="font-mono text-[9px] tracking-[0.3em] text-white/30 select-none">
           SPACE toggle · ESC stop
