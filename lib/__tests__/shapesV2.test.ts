@@ -1,6 +1,6 @@
 // lib/__tests__/shapesV2.test.ts
 import { describe, it, expect } from "vitest";
-import { sphereTight, torus, latticeCube, type Vec3Out } from "../shapesV2";
+import { sphereTight, torus, latticeCube, pulseRings, type Vec3Out } from "../shapesV2";
 
 describe("sphereTight", () => {
   it("places every particle on or inside r=0.55", () => {
@@ -42,6 +42,25 @@ describe("latticeCube", () => {
       expect(Math.abs(out.x)).toBeLessThanOrEqual(1.0);
       expect(Math.abs(out.y)).toBeLessThanOrEqual(1.0);
       expect(Math.abs(out.z)).toBeLessThanOrEqual(1.0);
+    }
+  });
+});
+
+describe("pulseRings", () => {
+  it("constrains particles to the XY plane (|z| ≈ 0)", () => {
+    const out: Vec3Out = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < 500; i++) {
+      pulseRings(out, i, 500, 0);
+      expect(Math.abs(out.z)).toBeLessThanOrEqual(0.1);
+    }
+  });
+
+  it("places particles within outer ring radius 1.6 (radius 1.4 + wave + jitter)", () => {
+    const out: Vec3Out = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < 500; i++) {
+      pulseRings(out, i, 500, 0);
+      const r = Math.sqrt(out.x * out.x + out.y * out.y);
+      expect(r).toBeLessThanOrEqual(1.6);
     }
   });
 });

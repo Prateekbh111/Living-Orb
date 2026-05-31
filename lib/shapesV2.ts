@@ -105,3 +105,26 @@ export const latticeCube: ShapeFn = (out, i, n, t) => {
   out.y = clamp(ry * ct - rz * st);
   out.z = clamp(ry * st + rz * ct);
 };
+
+const RING_RADII = [0.4, 0.65, 0.9, 1.15, 1.4];
+const RING_THICKNESS = 0.06;
+const RING_COUNT = RING_RADII.length;
+
+export const pulseRings: ShapeFn = (out, i, n, t) => {
+  const ringIdx = i % RING_COUNT;
+  const baseR = RING_RADII[ringIdx];
+
+  // even angular distribution within the ring's quota of particles
+  const perRing = Math.ceil(n / RING_COUNT);
+  const ringSlot = Math.floor(i / RING_COUNT);
+  const theta = (ringSlot / Math.max(1, perRing)) * Math.PI * 2;
+
+  // radial wave: outward ripple, phase-shifted per ring
+  const wave = Math.sin(t * 3 - ringIdx * 0.6) * 0.04;
+  const jitter = (hash01(i) - 0.5) * RING_THICKNESS;
+  const r = baseR + wave + jitter;
+
+  out.x = Math.cos(theta) * r;
+  out.y = Math.sin(theta) * r;
+  out.z = (hash01(i + 7) - 0.5) * 0.06; // thin disk depth
+};
