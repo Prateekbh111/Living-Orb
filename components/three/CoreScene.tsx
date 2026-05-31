@@ -1,310 +1,272 @@
 "use client";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { MeshTransmissionMaterial, shaderMaterial, Environment, Sparkles } from "@react-three/drei";
-import { extend, type ThreeElement } from "@react-three/fiber";
-import { Suspense, useEffect, useRef, useMemo } from "react";
+import {
+  EffectComposer,
+  Bloom,
+  ChromaticAberration,
+  Noise,
+  Vignette,
+  ToneMapping,
+} from "@react-three/postprocessing";
+import { BlendFunction, KernelSize } from "postprocessing";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import gsap from "gsap";
+import { useGSAP } from "@gsap/react";
 import type { CoreState } from "@/lib/stateMachine";
+import { shapePoint, type ShapeParams, DEFAULT_SHAPE } from "@/lib/shapes";
+import type { ParticleFn } from "@/lib/compileShader";
 
-// Palette per state (the inner liquid gradient)
-// Always a vibrant rainbow swirl; state rotates which color dominates.
-const palettes: Record<CoreState, THREE.Color[]> = {
-  neutral: [
-    new THREE.Color("#1fa8ff"), // bright cyan-blue
-    new THREE.Color("#ff2e8c"), // hot pink/magenta
-    new THREE.Color("#ff3c2e"), // red-orange
-    new THREE.Color("#ffa040"), // orange
-  ],
-  listening: [
-    new THREE.Color("#1fd5f9"),
-    new THREE.Color("#46e7ff"),
-    new THREE.Color("#7c46ff"),
-    new THREE.Color("#9cf3ff"),
-  ],
-  thinking: [
-    new THREE.Color("#7c46ff"),
-    new THREE.Color("#b59cff"),
-    new THREE.Color("#ff3c6a"),
-    new THREE.Color("#46e7ff"),
-  ],
-  speaking: [
-    new THREE.Color("#ff3c6a"),
-    new THREE.Color("#ffb547"),
-    new THREE.Color("#ff7a36"),
-    new THREE.Color("#ffd592"),
-  ],
+gsap.registerPlugin(useGSAP);
+
+// Primary hue per state (HSL hue in 0..1). Drives swarm color.
+const stateHue: Record<CoreState, number> = {
+  neutral: 0.58, // cyan
+  listening: 0.5, // teal-cyan
+  thinking: 0.78, // violet
+  speaking: 0.06, // warm orange/red
 };
 
-// Inner plasma shader — flowing rainbow blobs.
-const PlasmaMaterial = shaderMaterial(
-  {
-    uTime: 0,
-    uColorA: new THREE.Color("#46e7ff"),
-    uColorB: new THREE.Color("#7c46ff"),
-    uColorC: new THREE.Color("#ff3c6a"),
-    uColorD: new THREE.Color("#ffb547"),
-    uIntensity: 1.0,
-  },
-  /* vert */ `
-    varying vec3 vPos;
-    varying vec3 vNormal;
-    void main() {
-      vPos = position;
-      vNormal = normalize(normalMatrix * normal);
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  /* frag */ `
-    varying vec3 vPos;
-    varying vec3 vNormal;
-    uniform float uTime;
-    uniform vec3 uColorA;
-    uniform vec3 uColorB;
-    uniform vec3 uColorC;
-    uniform vec3 uColorD;
-    uniform float uIntensity;
-
-    // 3D simplex noise (Ashima)
-    vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
-    vec4 mod289v(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
-    vec4 permute(vec4 x){return mod289v(((x*34.0)+1.0)*x);}
-    vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
-    float snoise(vec3 v){
-      const vec2 C=vec2(1.0/6.0,1.0/3.0);
-      const vec4 D=vec4(0.0,0.5,1.0,2.0);
-      vec3 i=floor(v+dot(v,C.yyy));
-      vec3 x0=v-i+dot(i,C.xxx);
-      vec3 g=step(x0.yzx,x0.xyz);
-      vec3 l=1.0-g;
-      vec3 i1=min(g.xyz,l.zxy);
-      vec3 i2=max(g.xyz,l.zxy);
-      vec3 x1=x0-i1+C.xxx;
-      vec3 x2=x0-i2+C.yyy;
-      vec3 x3=x0-D.yyy;
-      i=mod289(i);
-      vec4 p=permute(permute(permute(
-        i.z+vec4(0.0,i1.z,i2.z,1.0))
-        +i.y+vec4(0.0,i1.y,i2.y,1.0))
-        +i.x+vec4(0.0,i1.x,i2.x,1.0));
-      float n_=0.142857142857;
-      vec3 ns=n_*D.wyz-D.xzx;
-      vec4 j=p-49.0*floor(p*ns.z*ns.z);
-      vec4 x_=floor(j*ns.z);
-      vec4 y_=floor(j-7.0*x_);
-      vec4 x=x_*ns.x+ns.yyyy;
-      vec4 y=y_*ns.x+ns.yyyy;
-      vec4 h=1.0-abs(x)-abs(y);
-      vec4 b0=vec4(x.xy,y.xy);
-      vec4 b1=vec4(x.zw,y.zw);
-      vec4 s0=floor(b0)*2.0+1.0;
-      vec4 s1=floor(b1)*2.0+1.0;
-      vec4 sh=-step(h,vec4(0.0));
-      vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy;
-      vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
-      vec3 p0=vec3(a0.xy,h.x);
-      vec3 p1=vec3(a0.zw,h.y);
-      vec3 p2=vec3(a1.xy,h.z);
-      vec3 p3=vec3(a1.zw,h.w);
-      vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
-      p0*=norm.x;p1*=norm.y;p2*=norm.z;p3*=norm.w;
-      vec4 m=max(0.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0);
-      m=m*m;
-      return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
-    }
-
-    void main() {
-      // 4 flowing noise fields, sharpened
-      float n1 = pow(snoise(vPos * 1.6 + vec3(uTime * 0.30, 0.0, 0.0)) * 0.5 + 0.5, 2.0);
-      float n2 = pow(snoise(vPos * 2.1 + vec3(0.0, uTime * 0.27, 0.0)) * 0.5 + 0.5, 2.0);
-      float n3 = pow(snoise(vPos * 2.5 + vec3(0.0, 0.0, uTime * 0.22)) * 0.5 + 0.5, 2.0);
-      float n4 = pow(snoise(vPos * 1.3 + vec3(uTime * 0.18)) * 0.5 + 0.5, 2.0);
-
-      // weighted blend (sharper because of pow)
-      float sum = n1 + n2 + n3 + n4 + 0.0001;
-      vec3 col = (uColorA * n1 + uColorB * n2 + uColorC * n3 + uColorD * n4) / sum;
-
-      // boost saturation by exaggerating distance from gray
-      float gray = dot(col, vec3(0.299, 0.587, 0.114));
-      col = gray + (col - gray) * 1.6;
-
-      col *= uIntensity * 1.4;
-      gl_FragColor = vec4(col, 1.0);
-    }
-  `,
-);
-extend({ PlasmaMaterial });
-
-type PlasmaImpl = THREE.ShaderMaterial & {
-  uTime: number;
-  uColorA: THREE.Color;
-  uColorB: THREE.Color;
-  uColorC: THREE.Color;
-  uColorD: THREE.Color;
-  uIntensity: number;
-};
-declare module "@react-three/fiber" {
-  interface ThreeElements {
-    plasmaMaterial: ThreeElement<typeof PlasmaMaterial>;
-  }
+interface VoiceSwarmProps {
+  state: CoreState;
+  level: number;
+  shape: ShapeParams;
+  count?: number;
+  dynamicFn?: ParticleFn | null;
 }
 
-function PlasmaCore({ state, level }: { state: CoreState; level: number }) {
-  const matRef = useRef<PlasmaImpl>(null);
-  const matInnerRef = useRef<PlasmaImpl>(null);
-  const meshRef = useRef<THREE.Mesh>(null);
-  const innerRef = useRef<THREE.Mesh>(null);
-  const target = palettes[state];
+function VoiceSwarm({ state, level, shape, count = 9000, dynamicFn }: VoiceSwarmProps) {
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const fitRef = useRef({ cx: 0, cy: 0, cz: 0, scale: 1 });
 
-  useFrame((_, delta) => {
-    if (meshRef.current) {
-      meshRef.current.rotation.y += delta * 0.10;
-      meshRef.current.rotation.x += delta * 0.04;
+  // Scratch objects — allocated ONCE, mutated each frame. Zero GC inside loop.
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const pColor = useMemo(() => new THREE.Color(), []);
+  const target = useMemo(() => new THREE.Vector3(), []);
+  const shapeOut = useMemo(() => ({ x: 0, y: 0, z: 0 }), []);
+  // Per-particle position buffer for lerp smoothing
+  const positions = useMemo(() => {
+    const arr = new Float32Array(count * 3);
+    for (let i = 0; i < count * 3; i += 3) {
+      arr[i] = (Math.random() - 0.5) * 3;
+      arr[i + 1] = (Math.random() - 0.5) * 3;
+      arr[i + 2] = (Math.random() - 0.5) * 3;
     }
-    if (innerRef.current) {
-      innerRef.current.rotation.y -= delta * 0.16;
-      innerRef.current.rotation.z += delta * 0.07;
-    }
-    const speedBoost = state === "speaking" ? 2.5 : state === "listening" ? 1.6 : state === "thinking" ? 2.0 : 1.0;
-    [matRef.current, matInnerRef.current].forEach((m, i) => {
-      if (!m) return;
-      m.uTime += delta * speedBoost * (i === 1 ? 1.4 : 1.0);
-      m.uColorA.lerp(target[0], Math.min(1, delta * 3));
-      m.uColorB.lerp(target[1], Math.min(1, delta * 3));
-      m.uColorC.lerp(target[2], Math.min(1, delta * 3));
-      m.uColorD.lerp(target[3], Math.min(1, delta * 3));
-      const targetIntensity = 1.0 + level * 0.6;
-      m.uIntensity += (targetIntensity - m.uIntensity) * Math.min(1, delta * 4);
+    return arr;
+  }, [count]);
+
+  // gsap-tweened proxies
+  const hue = useRef({ v: stateHue.neutral });
+  const activityMul = useRef({ v: 1.0 });
+  const expand = useRef({ v: 1.0 });
+  const smoothedLevel = useRef({ v: 0 });
+  const quickLevel = useRef<ReturnType<typeof gsap.quickTo> | null>(null);
+
+  useGSAP(() => {
+    quickLevel.current = gsap.quickTo(smoothedLevel.current, "v", {
+      duration: 0.22,
+      ease: "power2.out",
     });
   });
 
-  return (
-    <group>
-      {/* outer plasma layer */}
-      <mesh ref={meshRef}>
-        <sphereGeometry args={[1.0, 128, 128]} />
-        <plasmaMaterial ref={matRef} attach="material" toneMapped={false} />
-      </mesh>
-      {/* inner plasma layer — counter-rotates, faster, adds volumetric depth */}
-      <mesh ref={innerRef} scale={0.72}>
-        <sphereGeometry args={[1.0, 96, 96]} />
-        <plasmaMaterial
-          ref={matInnerRef}
-          attach="material"
-          toneMapped={false}
-          transparent
-          opacity={0.7}
-        />
-      </mesh>
-    </group>
-  );
-}
+  useEffect(() => {
+    quickLevel.current?.(level);
+  }, [level]);
 
-function GlassShell({ level }: { level: number }) {
-  const ref = useRef<THREE.Mesh>(null);
-  const fresRef = useRef<THREE.Mesh>(null);
-  useFrame((_, delta) => {
-    if (ref.current) {
-      ref.current.rotation.y -= delta * 0.05;
-      const s = 1 + level * 0.04;
-      ref.current.scale.setScalar(s);
+  // When shader swaps, sample particles to compute center + scale so it fits.
+  useEffect(() => {
+    if (!dynamicFn) {
+      fitRef.current = { cx: 0, cy: 0, cz: 0, scale: 1 };
+      return;
     }
-    if (fresRef.current) {
-      fresRef.current.rotation.y -= delta * 0.05;
-      const s = 1 + level * 0.04;
-      fresRef.current.scale.setScalar(s);
+    const samples = 256;
+    const tmp = new THREE.Vector3();
+    const tmpC = new THREE.Color();
+    const noopN = () => 0;
+    const noopV = () => {};
+    const xs: number[] = [], ys: number[] = [], zs: number[] = [];
+    for (let k = 0; k < samples; k++) {
+      const i = Math.floor((k / samples) * count);
+      tmp.set(0, 0, 0);
+      try {
+        dynamicFn(i, count, tmp, tmpC, 0, THREE, noopN, noopV, noopV);
+      } catch { continue; }
+      if (Number.isFinite(tmp.x) && Number.isFinite(tmp.y) && Number.isFinite(tmp.z)) {
+        xs.push(tmp.x); ys.push(tmp.y); zs.push(tmp.z);
+      }
     }
+    if (xs.length === 0) return;
+    const cx = xs.reduce((a, b) => a + b, 0) / xs.length;
+    const cy = ys.reduce((a, b) => a + b, 0) / ys.length;
+    const cz = zs.reduce((a, b) => a + b, 0) / zs.length;
+    let maxR = 0;
+    for (let k = 0; k < xs.length; k++) {
+      const dx = xs[k] - cx, dy = ys[k] - cy, dz = zs[k] - cz;
+      const r = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (r > maxR) maxR = r;
+    }
+    const TARGET_RADIUS = 1.1;
+    const scale = maxR > 0.001 ? TARGET_RADIUS / maxR : 1;
+    fitRef.current = { cx, cy, cz, scale };
+    console.log("[shader] fit:", fitRef.current, "samples:", xs.length);
+  }, [dynamicFn, count]);
+
+  useEffect(() => {
+    // hue eases across color wheel (shortest path)
+    gsap.to(hue.current, {
+      v: stateHue[state],
+      duration: 1.1,
+      ease: "power2.inOut",
+    });
+    // activity multiplier — assistant "wakes up"
+    const aTgt =
+      state === "speaking" ? 1.8 : state === "listening" ? 1.4 : state === "thinking" ? 2.2 : 1.0;
+    gsap.to(activityMul.current, { v: aTgt, duration: 0.9, ease: "power2.out" });
+    // gentle expand pulse on state enter — "breath" + "wake punch"
+    gsap.fromTo(
+      expand.current,
+      { v: 1.12 },
+      { v: 1.0, duration: 1.3, ease: "elastic.out(1, 0.55)" },
+    );
+  }, [state]);
+
+  useFrame(({ clock }) => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const time = clock.elapsedTime;
+    const lvl = smoothedLevel.current.v;
+    const huev = hue.current.v;
+    const act = shape.activity * activityMul.current.v * (1 + lvl * 1.4);
+    const scl = shape.scale * expand.current.v * (1 + lvl * 0.18);
+    const sep = shape.separation;
+    const cx = shape.complexity;
+    const lvlBoost = lvl;
+
+    const noopN = () => 0;
+    const noopV = () => {};
+
+    for (let i = 0; i < count; i++) {
+      const p = i / count;
+      if (dynamicFn) {
+        // Default color in case LLM forgot to set it.
+        pColor.setHSL((i / count + time * 0.05) % 1, 0.7, 0.5);
+        target.set(0, 0, 0);
+        try {
+          dynamicFn(i, count, target, pColor, time, THREE, noopN, noopV, noopV);
+        } catch (e) {
+          if (i === 0) console.warn("[shader runtime]", e);
+          target.set(0, 0, 0);
+        }
+        if (!Number.isFinite(target.x) || !Number.isFinite(target.y) || !Number.isFinite(target.z)) {
+          target.set(0, 0, 0);
+        }
+        const ft = fitRef.current;
+        target.x = (target.x - ft.cx) * ft.scale * scl;
+        target.y = (target.y - ft.cy) * ft.scale * scl;
+        target.z = (target.z - ft.cz) * ft.scale * scl;
+        // Reuse existing styling: jiggle + level boost.
+        const jiggleD = 0.012 * (1.0 + lvlBoost * 2.5);
+        target.x += Math.sin(time * 5.0 + i) * jiggleD;
+        target.y += Math.cos(time * 6.2 + i * 2.0) * jiggleD;
+        target.z += Math.sin(time * 4.1 - i) * jiggleD;
+        // Brightness multiplier on shader color.
+        const hsl = { h: 0, s: 0, l: 0 };
+        pColor.getHSL(hsl);
+        let lD = hsl.l * shape.particleBrightness;
+        if (lD < 0) lD = 0;
+        else if (lD > 1) lD = 1;
+        pColor.setHSL(hsl.h, hsl.s, lD);
+        const idx = i * 3;
+        positions[idx] += (target.x - positions[idx]) * 0.12;
+        positions[idx + 1] += (target.y - positions[idx + 1]) * 0.12;
+        positions[idx + 2] += (target.z - positions[idx + 2]) * 0.12;
+        dummy.position.set(positions[idx], positions[idx + 1], positions[idx + 2]);
+        dummy.scale.setScalar(1);
+        const rotD = time * shape.particleSpin + i * 0.013;
+        dummy.rotation.set(rotD, rotD * 0.7, 0);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+        mesh.setColorAt(i, pColor);
+        continue;
+      }
+      shapePoint(shapeOut, shape.kind, i, count, time, cx);
+      let x = shapeOut.x * scl;
+      let y = shapeOut.y * scl;
+      let z = shapeOut.z * scl;
+
+      // hemisphere gap
+      x += (x >= 0 ? 1 : -1) * sep;
+
+      // 1 in 60 → long-range "axon tract" projected toward center
+      const isTract = i % 60 === 0 ? 1.0 : 0.0;
+      x *= 1.0 - 0.85 * isTract;
+      y *= 1.0 - 0.2 * isTract;
+      z *= 1.0 - 0.5 * isTract;
+
+      // pseudo-random firing per neuron
+      const neuronOffset = Math.sin(i * 12.9898 + i * 78.233) * 43758.5453;
+      const firingPhase = neuronOffset + time * act;
+      const sinF = Math.sin(firingPhase);
+      const spike = sinF > 0 ? Math.pow(sinF, 40) : 0;
+
+      // travelling wave on vertical axis
+      const wave = (Math.sin(y * 1.8 - time * 1.8) + 1.0) * 0.5;
+
+      // micro jiggle (non-tract neurons)
+      const jiggle = 0.012 * (1.0 - isTract) * (1.0 + lvlBoost * 2.5);
+      const jX = Math.sin(time * 5.0 + i) * jiggle;
+      const jY = Math.cos(time * 6.2 + i * 2.0) * jiggle;
+      const jZ = Math.sin(time * 4.1 - i) * jiggle;
+
+      target.set(x + jX, y + jY, z + jZ);
+
+      // color: state hue ± wave/spike. Tracts shift slightly.
+      const baseHue = huev + p * 0.06;
+      const currentHue = baseHue - spike * 0.12 - isTract * 0.08;
+      const saturation = 0.7 + wave * 0.3;
+      let lightness =
+        (0.18 + wave * 0.16 + spike * 0.65 + isTract * 0.1) * shape.particleBrightness;
+      if (lightness < 0) lightness = 0;
+      else if (lightness > 1) lightness = 1;
+      // wrap hue to [0,1)
+      let hh = currentHue % 1;
+      if (hh < 0) hh += 1;
+      pColor.setHSL(hh, saturation, lightness);
+
+      // smooth lerp position toward target
+      const idx = i * 3;
+      positions[idx] += (target.x - positions[idx]) * 0.12;
+      positions[idx + 1] += (target.y - positions[idx + 1]) * 0.12;
+      positions[idx + 2] += (target.z - positions[idx + 2]) * 0.12;
+
+      dummy.position.set(positions[idx], positions[idx + 1], positions[idx + 2]);
+      // tiny per-particle rotation gives shimmer
+      const rot = time * shape.particleSpin + i * 0.013;
+      dummy.rotation.set(rot, rot * 0.7, 0);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      mesh.setColorAt(i, pColor);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   });
+
+  const size = shape.particleSize;
   return (
-    <>
-      <mesh ref={ref}>
-        <sphereGeometry args={[1.05, 128, 128]} />
-        <meshPhysicalMaterial
-          transparent
-          opacity={0.32}
-          roughness={0.02}
-          metalness={0}
-          transmission={0.5}
-          thickness={0.15}
-          ior={1.3}
-          clearcoat={1}
-          clearcoatRoughness={0.04}
-          side={THREE.DoubleSide}
-          envMapIntensity={1.2}
-        />
-      </mesh>
-      {/* Fresnel rim shell — fakes thick-glass edge brightness for 3D feel */}
-      <mesh ref={fresRef} scale={1.07}>
-        <sphereGeometry args={[1.0, 96, 96]} />
-        <shaderMaterial
-          transparent
-          depthWrite={false}
-          blending={THREE.AdditiveBlending}
-          uniforms={{ uColor: { value: new THREE.Color("#ffffff") } }}
-          vertexShader={`
-            varying vec3 vN; varying vec3 vP;
-            void main(){
-              vN = normalize(normalMatrix * normal);
-              vec4 mv = modelViewMatrix * vec4(position, 1.0);
-              vP = mv.xyz;
-              gl_Position = projectionMatrix * mv;
-            }`}
-          fragmentShader={`
-            varying vec3 vN; varying vec3 vP;
-            uniform vec3 uColor;
-            void main(){
-              vec3 V = normalize(-vP);
-              float f = pow(1.0 - max(dot(vN, V), 0.0), 3.0);
-              gl_FragColor = vec4(uColor * f * 1.4, f);
-            }`}
-        />
-      </mesh>
-    </>
-  );
-}
-
-function Eyes() {
-  // Pill-shaped white eyes: track mouse + occasional blink.
-  const group = useRef<THREE.Group>(null);
-  const leftEye = useRef<THREE.Mesh>(null);
-  const rightEye = useRef<THREE.Mesh>(null);
-  const nextBlinkRef = useRef(2 + Math.random() * 3);
-  const blinkPhaseRef = useRef(0); // 0..1 progress through current blink
-
-  useFrame(({ pointer, clock }, delta) => {
-    if (!group.current) return;
-    const maxShift = 0.085;
-    const tx = pointer.x * maxShift;
-    const ty = pointer.y * maxShift * 0.7;
-    group.current.position.x += (tx - group.current.position.x) * Math.min(1, delta * 8);
-    group.current.position.y += (0.02 + ty - group.current.position.y) * Math.min(1, delta * 8);
-
-    // Blink scheduler
-    const t = clock.elapsedTime;
-    if (blinkPhaseRef.current > 0) {
-      blinkPhaseRef.current += delta / 0.18; // 180ms blink
-      if (blinkPhaseRef.current >= 1) blinkPhaseRef.current = 0;
-    } else if (t >= nextBlinkRef.current) {
-      blinkPhaseRef.current = 0.0001;
-      nextBlinkRef.current = t + 2.8 + Math.random() * 3.2;
-    }
-    // scaleY curve: smooth squash 1 -> 0.05 -> 1 via sine
-    const p = blinkPhaseRef.current;
-    const closed = p > 0 ? Math.max(0.05, 1 - Math.sin(p * Math.PI) * 0.95) : 1;
-    if (leftEye.current) leftEye.current.scale.y = closed;
-    if (rightEye.current) rightEye.current.scale.y = closed;
-  });
-
-  return (
-    <group ref={group} position={[0, 0.02, 1.02]} renderOrder={2}>
-      <mesh ref={leftEye} position={[-0.16, 0, 0]}>
-        <capsuleGeometry args={[0.06, 0.13, 8, 16]} />
-        <meshBasicMaterial color="#ffffff" toneMapped={false} depthTest={true} />
-      </mesh>
-      <mesh ref={rightEye} position={[0.16, 0, 0]}>
-        <capsuleGeometry args={[0.06, 0.13, 8, 16]} />
-        <meshBasicMaterial color="#ffffff" toneMapped={false} depthTest={true} />
-      </mesh>
-    </group>
+    <instancedMesh
+      ref={meshRef}
+      args={[undefined, undefined, count]}
+      frustumCulled={false}
+      key={shape.particleKind}
+    >
+      {shape.particleKind === "tetra" && <tetrahedronGeometry args={[size]} />}
+      {shape.particleKind === "octa" && <octahedronGeometry args={[size]} />}
+      {shape.particleKind === "icosa" && <icosahedronGeometry args={[size]} />}
+      {shape.particleKind === "box" && <boxGeometry args={[size, size, size]} />}
+      {shape.particleKind === "sphere" && <sphereGeometry args={[size, 6, 6]} />}
+      {shape.particleKind === "plane" && <planeGeometry args={[size * 1.6, size * 1.6]} />}
+      <meshBasicMaterial toneMapped={false} />
+    </instancedMesh>
   );
 }
 
@@ -312,11 +274,11 @@ function SceneTilt({ children }: { children: React.ReactNode }) {
   const g = useRef<THREE.Group>(null);
   useFrame(({ pointer, clock }, delta) => {
     if (!g.current) return;
-    const idleY = Math.sin(clock.elapsedTime * 0.25) * 0.07;
-    const idleX = Math.cos(clock.elapsedTime * 0.18) * 0.04;
-    const tgtY = pointer.x * 0.35 + idleY;
+    const idleY = Math.sin(clock.elapsedTime * 0.18) * 0.05;
+    const idleX = Math.cos(clock.elapsedTime * 0.12) * 0.03;
+    const tgtY = pointer.x * 0.35 + idleY + clock.elapsedTime * 0.06; // slow auto-orbit
     const tgtX = -pointer.y * 0.18 + idleX;
-    g.current.rotation.y += (tgtY - g.current.rotation.y) * Math.min(1, delta * 3);
+    g.current.rotation.y += (tgtY - g.current.rotation.y) * Math.min(1, delta * 2);
     g.current.rotation.x += (tgtX - g.current.rotation.x) * Math.min(1, delta * 3);
   });
   return <group ref={g}>{children}</group>;
@@ -325,9 +287,11 @@ function SceneTilt({ children }: { children: React.ReactNode }) {
 interface CoreSceneProps {
   state: CoreState;
   level: number;
+  shape?: ShapeParams;
+  dynamicFn?: ParticleFn | null;
 }
 
-export function CoreScene({ state, level }: CoreSceneProps) {
+export function CoreScene({ state, level, shape = DEFAULT_SHAPE, dynamicFn }: CoreSceneProps) {
   useEffect(() => {
     const fire = () => window.dispatchEvent(new Event("resize"));
     fire();
@@ -339,40 +303,46 @@ export function CoreScene({ state, level }: CoreSceneProps) {
     };
   }, []);
 
-  const palette = useMemo(() => palettes[state], [state]);
-
   return (
     <Canvas
-      camera={{ position: [0, 0, 4.8], fov: 32 }}
-      dpr={[1, 2]}
-      gl={{ antialias: true, alpha: false, powerPreference: "high-performance", toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.1 }}
-      style={{ width: "100vw", height: "100vh", display: "block" }}
+      camera={{ position: [0, 0, 4.5], fov: 38 }}
+      dpr={[1, 1.5]}
+      gl={{
+        antialias: true,
+        alpha: false,
+        powerPreference: "high-performance",
+        toneMapping: THREE.ACESFilmicToneMapping,
+        toneMappingExposure: 1.1,
+      }}
+      style={{ width: "100%", height: "100%", display: "block" }}
     >
-      <color attach="background" args={["#03060c"]} />
-
-      <ambientLight intensity={0.6} />
-      <directionalLight position={[5, 4, 5]} intensity={1.4} color="#ffffff" />
-      <pointLight position={[-4, -2, 3]} intensity={1.2} color={palette[0]} />
-      <pointLight position={[4, -1, 4]} intensity={1.4} color={palette[2]} />
-      <pointLight position={[0, 5, -2]} intensity={0.8} color={palette[1]} />
+      <color attach="background" args={["#02030a"]} />
+      <fog attach="fog" args={["#02030a", 4.5, 9]} />
 
       <Suspense fallback={null}>
         <SceneTilt>
-          <PlasmaCore state={state} level={level} />
-          <GlassShell level={level} />
+          <VoiceSwarm state={state} level={level} shape={shape} dynamicFn={dynamicFn} />
         </SceneTilt>
-        {/* Eyes outside tilt — always face camera */}
-        <Eyes />
-        <Environment preset="apartment" environmentIntensity={0.18} />
-        <Sparkles
-          count={120}
-          size={3}
-          scale={[5, 5, 5]}
-          speed={0.3}
-          opacity={0.9}
-          color="#ffd592"
-        />
       </Suspense>
+
+      <EffectComposer multisampling={0} enableNormalPass={false}>
+        <Bloom
+          intensity={1.6}
+          luminanceThreshold={0.0}
+          luminanceSmoothing={0.5}
+          mipmapBlur
+          kernelSize={KernelSize.LARGE}
+        />
+        <ChromaticAberration
+          offset={[0.0006, 0.001]}
+          radialModulation={false}
+          modulationOffset={0}
+          blendFunction={BlendFunction.NORMAL}
+        />
+        <Noise premultiply blendFunction={BlendFunction.SOFT_LIGHT} opacity={0.25} />
+        <Vignette eskil={false} offset={0.18} darkness={0.9} />
+        <ToneMapping />
+      </EffectComposer>
     </Canvas>
   );
 }
