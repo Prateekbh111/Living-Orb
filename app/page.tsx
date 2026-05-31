@@ -107,7 +107,7 @@ export default function Page() {
     !!voice.error && /permission|denied|notallowed/i.test(voice.error);
 
   return (
-    <main className="relative h-screen w-full overflow-hidden bg-[#03060c]">
+    <main className="relative h-screen w-full overflow-hidden bg-[#000000]">
       {/* 3D scene */}
       <div
         className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
@@ -265,7 +265,7 @@ export default function Page() {
             if (voice.enabled) voice.stop();
             else wake();
           }}
-          className="font-mono tracking-[0.25em] uppercase rounded-full px-8 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#03060c] disabled:opacity-100"
+          className="font-mono tracking-[0.25em] uppercase rounded-full px-8 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#000000] disabled:opacity-100"
           aria-label={voice.enabled ? "Stop Zivon" : "Wake Zivon"}
         >
           {voice.connecting ? (

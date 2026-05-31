@@ -336,8 +336,8 @@ export function CoreScene({ state, level, shape = DEFAULT_SHAPE, dynamicFn }: Co
       }}
       style={{ width: "100%", height: "100%", display: "block" }}
     >
-      <color attach="background" args={["#020a14"]} />
-      <fog attach="fog" args={["#020a14", 4.5, 9]} />
+      <color attach="background" args={["#000000"]} />
+      <fog attach="fog" args={["#000000", 4.5, 9]} />
 
       <Suspense fallback={null}>
         <SceneTilt>
