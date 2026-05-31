@@ -128,3 +128,18 @@ export const pulseRings: ShapeFn = (out, i, n, t) => {
   out.y = Math.sin(theta) * r;
   out.z = (hash01(i + 7) - 0.5) * 0.06; // thin disk depth
 };
+
+export function shapeV2(
+  out: Vec3Out,
+  state: V2State,
+  i: number,
+  n: number,
+  t: number,
+): void {
+  switch (state) {
+    case "neutral":   return sphereTight(out, i, n, t);
+    case "listening": return torus(out, i, n, t);
+    case "thinking":  return latticeCube(out, i, n, t);
+    case "speaking":  return pulseRings(out, i, n, t);
+  }
+}

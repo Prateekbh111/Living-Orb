@@ -1,6 +1,6 @@
 // lib/__tests__/shapesV2.test.ts
 import { describe, it, expect } from "vitest";
-import { sphereTight, torus, latticeCube, pulseRings, type Vec3Out } from "../shapesV2";
+import { sphereTight, torus, latticeCube, pulseRings, shapeV2, type Vec3Out } from "../shapesV2";
 
 describe("sphereTight", () => {
   it("places every particle on or inside r=0.55", () => {
@@ -62,5 +62,28 @@ describe("pulseRings", () => {
       const r = Math.sqrt(out.x * out.x + out.y * out.y);
       expect(r).toBeLessThanOrEqual(1.6);
     }
+  });
+});
+
+describe("shapeV2 dispatcher", () => {
+  it("delegates to the right generator per state", () => {
+    const a: Vec3Out = { x: 0, y: 0, z: 0 };
+    const b: Vec3Out = { x: 0, y: 0, z: 0 };
+
+    shapeV2(a, "neutral", 5, 200, 0);
+    sphereTight(b, 5, 200, 0);
+    expect(a).toEqual(b);
+
+    shapeV2(a, "listening", 5, 200, 0);
+    torus(b, 5, 200, 0);
+    expect(a).toEqual(b);
+
+    shapeV2(a, "thinking", 5, 200, 0);
+    latticeCube(b, 5, 200, 0);
+    expect(a).toEqual(b);
+
+    shapeV2(a, "speaking", 5, 200, 0);
+    pulseRings(b, 5, 200, 0);
+    expect(a).toEqual(b);
   });
 });
