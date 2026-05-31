@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   GoogleGenAI,
   Modality,
+  ThinkingLevel,
   type LiveServerMessage,
   type Session,
 } from "@google/genai";
@@ -172,6 +173,8 @@ export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
         contextWindowCompression: { slidingWindow: {} },
         // Used to surface "thinking" state in server-VAD mode — see handleMsg.
         inputAudioTranscription: {},
+        // Gemini 3.1: thinkingLevel replaces thinkingBudget. HIGH = max reasoning.
+        thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
         // Server-side VAD is on by default. When user disables it, send
         // automaticActivityDetection.disabled=true; client then drives turns
         // via activityStart/activityEnd from local VAD.
