@@ -1,18 +1,13 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useReducedMotion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { useGeminiLive as useLiveKitVoice } from "@/hooks/useGeminiLive";
 import { useMicLevel } from "@/hooks/useMicLevel";
 import { stateColor, stateLabel, type CoreState } from "@/lib/stateMachine";
-import { DEFAULT_SHAPE, type ShapeParams } from "@/lib/shapes";
-import { DevPanel } from "@/components/DevPanel";
-
-const SHAPE_KEY = "zivon.shape.v1";
-
-const CoreScene = dynamic(
-  () => import("@/components/three/CoreScene").then((m) => m.CoreScene),
+const CoreSceneV2 = dynamic(
+  () => import("@/components/three/CoreSceneV2").then((m) => m.CoreSceneV2),
   { ssr: false },
 );
 
@@ -42,25 +37,6 @@ export default function Page() {
   const color = stateColor[state];
 
   const [showHelp, setShowHelp] = useState(true);
-  const [showDev, setShowDev] = useState(false);
-  const [shape, setShape] = useState<ShapeParams>(DEFAULT_SHAPE);
-
-  // Load shape from localStorage on mount.
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(SHAPE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<ShapeParams>;
-        setShape({ ...DEFAULT_SHAPE, ...parsed });
-      }
-    } catch {}
-  }, []);
-  // Persist on change.
-  useEffect(() => {
-    try {
-      localStorage.setItem(SHAPE_KEY, JSON.stringify(shape));
-    } catch {}
-  }, [shape]);
 
   const enterFullscreen = () => {
     const el = document.documentElement as HTMLElement & {
@@ -82,11 +58,6 @@ export default function Page() {
     const onKey = (e: KeyboardEvent) => {
       const inField =
         e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-      if (e.code === "Backquote" && !inField) {
-        e.preventDefault();
-        setShowDev((v) => !v);
-        return;
-      }
       if (e.code === "Space" && !inField) {
         e.preventDefault();
         if (voice.enabled) voice.stop();
@@ -112,7 +83,7 @@ export default function Page() {
         className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
         style={{ width: "90vw", height: "90vh" }}
       >
-        <CoreScene state={state} level={level} shape={shape} dynamicFn={voice.dynamicFn} />
+        <CoreSceneV2 state={state} level={level} />
       </div>
 
       {/* Vignette */}
@@ -249,14 +220,6 @@ export default function Page() {
           SPACE toggle · ESC stop
         </span>
       </div>
-
-      {showDev && (
-        <DevPanel
-          shape={shape}
-          onChange={setShape}
-          onClose={() => setShowDev(false)}
-        />
-      )}
 
       {/* Error UX */}
       {voice.error && (
