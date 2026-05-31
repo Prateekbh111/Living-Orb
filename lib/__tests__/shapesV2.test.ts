@@ -1,6 +1,6 @@
 // lib/__tests__/shapesV2.test.ts
 import { describe, it, expect } from "vitest";
-import { sphereTight, torus, type Vec3Out } from "../shapesV2";
+import { sphereTight, torus, latticeCube, type Vec3Out } from "../shapesV2";
 
 describe("sphereTight", () => {
   it("places every particle on or inside r=0.55", () => {
@@ -30,6 +30,18 @@ describe("torus", () => {
       // distance from the ring centerline to the particle (in 3D)
       const dRing = Math.sqrt((rXZ - 1.2) * (rXZ - 1.2) + out.y * out.y);
       expect(dRing).toBeLessThanOrEqual(0.181);
+    }
+  });
+});
+
+describe("latticeCube", () => {
+  it("places every particle inside the rotated [-0.8, 0.8] cube AABB", () => {
+    const out: Vec3Out = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < 27 * 4; i++) {
+      latticeCube(out, i, 27 * 4, 0);
+      expect(Math.abs(out.x)).toBeLessThanOrEqual(1.0);
+      expect(Math.abs(out.y)).toBeLessThanOrEqual(1.0);
+      expect(Math.abs(out.z)).toBeLessThanOrEqual(1.0);
     }
   });
 });

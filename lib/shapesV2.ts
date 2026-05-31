@@ -53,3 +53,55 @@ export const torus: ShapeFn = (out, i, n, t) => {
   out.y = TORUS_r * Math.sin(v);
   out.z = rxz * Math.sin(u);
 };
+
+const LATTICE_HALF = 0.8;
+const LATTICE_TILT = (15 * Math.PI) / 180;
+
+// 27 corner+face+center nodes (3x3x3).
+function latticeNode(idx: number): { x: number; y: number; z: number } {
+  const ix = idx % 3;
+  const iy = Math.floor(idx / 3) % 3;
+  const iz = Math.floor(idx / 9) % 3;
+  return {
+    x: (ix - 1) * LATTICE_HALF,
+    y: (iy - 1) * LATTICE_HALF,
+    z: (iz - 1) * LATTICE_HALF,
+  };
+}
+
+export const latticeCube: ShapeFn = (out, i, n, t) => {
+  // Each node gets a cluster of particles; small jitter around the node.
+  const nodeIdx = i % 27;
+  const p = latticeNode(nodeIdx);
+
+  // tiny per-particle offset so the node is a soft cluster, not a singular dot
+  const h1 = hash01(i + 1) - 0.5;
+  const h2 = hash01(i + 31) - 0.5;
+  const h3 = hash01(i + 61) - 0.5;
+  const jitter = 0.06;
+
+  let x = p.x + h1 * jitter;
+  let y = p.y + h2 * jitter;
+  let z = p.z + h3 * jitter;
+
+  // gentle radial pulse per node — 6% over a 2s sine
+  const pulse = 1 + 0.06 * Math.sin(t * 2 + nodeIdx);
+  x *= pulse;
+  y *= pulse;
+  z *= pulse;
+
+  // 15° tilt around X-axis + slow rotation around tilted Y (8s/turn)
+  const yaw = t * ((2 * Math.PI) / 8);
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const rx = x * cy + z * sy;
+  const rz = -x * sy + z * cy;
+  const ry = y;
+
+  const ct = Math.cos(LATTICE_TILT);
+  const st = Math.sin(LATTICE_TILT);
+  const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+  out.x = clamp(rx);
+  out.y = clamp(ry * ct - rz * st);
+  out.z = clamp(ry * st + rz * ct);
+};
