@@ -10,7 +10,6 @@ export interface Vec3Out {
   z: number;
 }
 
-// Reusable scratch — caller passes one in to avoid GC during frame loop.
 export type ShapeFn = (
   out: Vec3Out,
   i: number,
@@ -18,114 +17,176 @@ export type ShapeFn = (
   t: number,
 ) => void;
 
-// Cheap deterministic hash used by generators that need pseudo-random
-// per-particle offsets. Keeps frame-to-frame identical so morph pairing
-// stays deterministic.
 export function hash01(i: number): number {
   const x = Math.sin(i * 12.9898) * 43758.5453;
   return x - Math.floor(x);
 }
 
-const SPHERE_RADIUS = 0.55;
+// ---------------------------------------------------------------------------
+// Polytope tables — vertices in unit space, edges as pairs of vertex indices.
+// All vertices are scaled to fit within a target max radius.
+// ---------------------------------------------------------------------------
 
-// Fibonacci-sphere distribution — uniform points on a sphere shell.
-export const sphereTight: ShapeFn = (out, i, n /* , t */) => {
-  const golden = Math.PI * (3 - Math.sqrt(5));
-  const y = 1 - (i / Math.max(1, n - 1)) * 2; // -1..1
-  const radius = Math.sqrt(Math.max(0, 1 - y * y));
-  const theta = golden * i;
-  out.x = Math.cos(theta) * radius * SPHERE_RADIUS;
-  out.y = y * SPHERE_RADIUS;
-  out.z = Math.sin(theta) * radius * SPHERE_RADIUS;
-};
+const PHI = (1 + Math.sqrt(5)) / 2;
 
-const TORUS_R = 1.2;
-const TORUS_r = 0.18;
-
-export const torus: ShapeFn = (out, i, n, t) => {
-  const u = (i / Math.max(1, n)) * Math.PI * 2; // around major ring
-  // hash so the minor ring angle is per-particle stable
-  const v = hash01(i) * Math.PI * 2;
-  // gentle breathing: ±5% major radius based on time
-  const R = TORUS_R * (1 + 0.05 * Math.sin(t * 0.9));
-  const rxz = R + TORUS_r * Math.cos(v);
-  out.x = rxz * Math.cos(u);
-  out.y = TORUS_r * Math.sin(v);
-  out.z = rxz * Math.sin(u);
-};
-
-const LATTICE_HALF = 0.8;
-const LATTICE_TILT = (15 * Math.PI) / 180;
-
-// 27 corner+face+center nodes (3x3x3).
-function latticeNode(idx: number): { x: number; y: number; z: number } {
-  const ix = idx % 3;
-  const iy = Math.floor(idx / 3) % 3;
-  const iz = Math.floor(idx / 9) % 3;
-  return {
-    x: (ix - 1) * LATTICE_HALF,
-    y: (iy - 1) * LATTICE_HALF,
-    z: (iz - 1) * LATTICE_HALF,
-  };
+function scaleVerts(verts: number[][], targetMaxR: number): number[][] {
+  let maxR = 0;
+  for (const v of verts) {
+    const r = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (r > maxR) maxR = r;
+  }
+  const k = targetMaxR / maxR;
+  return verts.map((v) => [v[0] * k, v[1] * k, v[2] * k]);
 }
 
-export const latticeCube: ShapeFn = (out, i, n, t) => {
-  // Each node gets a cluster of particles; small jitter around the node.
-  const nodeIdx = i % 27;
-  const p = latticeNode(nodeIdx);
+// Octahedron — 6 verts, 12 edges
+const OCTA_V = scaleVerts(
+  [
+    [1, 0, 0], [-1, 0, 0],
+    [0, 1, 0], [0, -1, 0],
+    [0, 0, 1], [0, 0, -1],
+  ],
+  0.55,
+);
+const OCTA_E: [number, number][] = [
+  [0, 2], [0, 3], [0, 4], [0, 5],
+  [1, 2], [1, 3], [1, 4], [1, 5],
+  [2, 4], [2, 5], [3, 4], [3, 5],
+];
 
-  // tiny per-particle offset so the node is a soft cluster, not a singular dot
-  const h1 = hash01(i + 1) - 0.5;
-  const h2 = hash01(i + 31) - 0.5;
-  const h3 = hash01(i + 61) - 0.5;
-  const jitter = 0.06;
+// Icosahedron — 12 verts, 30 edges
+const ICOSA_V_RAW: number[][] = [
+  [0, 1, PHI],  [0, 1, -PHI],  [0, -1, PHI],  [0, -1, -PHI],
+  [1, PHI, 0],  [1, -PHI, 0],  [-1, PHI, 0],  [-1, -PHI, 0],
+  [PHI, 0, 1],  [PHI, 0, -1],  [-PHI, 0, 1],  [-PHI, 0, -1],
+];
+const ICOSA_V = scaleVerts(ICOSA_V_RAW, 0.85);
+const ICOSA_E: [number, number][] = [
+  [0, 2], [0, 4], [0, 6], [0, 8], [0, 10],
+  [1, 3], [1, 4], [1, 6], [1, 9], [1, 11],
+  [2, 5], [2, 7], [2, 8], [2, 10],
+  [3, 5], [3, 7], [3, 9], [3, 11],
+  [4, 6], [4, 8], [4, 9],
+  [5, 7], [5, 8], [5, 9],
+  [6, 10], [6, 11],
+  [7, 10], [7, 11],
+  [8, 9], [10, 11],
+];
 
-  let x = p.x + h1 * jitter;
-  let y = p.y + h2 * jitter;
-  let z = p.z + h3 * jitter;
+// Tetrahedron (used twice for merkaba) — 4 verts, 6 edges
+const TETRA_V_UP_RAW: number[][] = [
+  [0, 1, 0],
+  [Math.sqrt(8 / 9), -1 / 3, 0],
+  [-Math.sqrt(2 / 9), -1 / 3, Math.sqrt(2 / 3)],
+  [-Math.sqrt(2 / 9), -1 / 3, -Math.sqrt(2 / 3)],
+];
+const TETRA_V_UP = scaleVerts(TETRA_V_UP_RAW, 0.9);
+const TETRA_V_DOWN = TETRA_V_UP.map((v) => [-v[0], -v[1], -v[2]]);
+const TETRA_E: [number, number][] = [
+  [0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3],
+];
 
-  // gentle radial pulse per node — 6% over a 2s sine
-  const pulse = 1 + 0.06 * Math.sin(t * 2 + nodeIdx);
-  x *= pulse;
-  y *= pulse;
-  z *= pulse;
+// Dodecahedron — 20 verts, 30 edges
+const INV_PHI = 1 / PHI;
+const DODECA_V_RAW: number[][] = [
+  [1, 1, 1],   [1, 1, -1],   [1, -1, 1],   [1, -1, -1],
+  [-1, 1, 1],  [-1, 1, -1],  [-1, -1, 1],  [-1, -1, -1],
+  [0, INV_PHI, PHI],   [0, INV_PHI, -PHI],
+  [0, -INV_PHI, PHI],  [0, -INV_PHI, -PHI],
+  [INV_PHI, PHI, 0],   [INV_PHI, -PHI, 0],
+  [-INV_PHI, PHI, 0],  [-INV_PHI, -PHI, 0],
+  [PHI, 0, INV_PHI],   [PHI, 0, -INV_PHI],
+  [-PHI, 0, INV_PHI],  [-PHI, 0, -INV_PHI],
+];
+const DODECA_V = scaleVerts(DODECA_V_RAW, 0.95);
+const DODECA_E: [number, number][] = [
+  [0, 8],  [0, 12], [0, 16],
+  [1, 9],  [1, 12], [1, 17],
+  [2, 10], [2, 13], [2, 16],
+  [3, 11], [3, 13], [3, 17],
+  [4, 8],  [4, 14], [4, 18],
+  [5, 9],  [5, 14], [5, 19],
+  [6, 10], [6, 15], [6, 18],
+  [7, 11], [7, 15], [7, 19],
+  [8, 10], [9, 11], [12, 14], [13, 15], [16, 17], [18, 19],
+];
 
-  // 15° tilt around X-axis + slow rotation around tilted Y (8s/turn)
-  const yaw = t * ((2 * Math.PI) / 8);
-  const cy = Math.cos(yaw);
-  const sy = Math.sin(yaw);
-  const rx = x * cy + z * sy;
-  const rz = -x * sy + z * cy;
-  const ry = y;
+const EDGE_FRAC = 0.8;
+const EDGE_JITTER = 0.012;
+const VERTEX_JITTER = 0.04;
 
-  const ct = Math.cos(LATTICE_TILT);
-  const st = Math.sin(LATTICE_TILT);
-  out.x = rx;
-  out.y = ry * ct - rz * st;
-  out.z = ry * st + rz * ct;
+function placeOnPolytope(
+  out: Vec3Out,
+  i: number,
+  n: number,
+  verts: number[][],
+  edges: [number, number][],
+): void {
+  const edgeCount = Math.floor(n * EDGE_FRAC);
+  if (i < edgeCount) {
+    const e = edges[i % edges.length];
+    const a = verts[e[0]];
+    const b = verts[e[1]];
+    const u = ((i / edges.length) % 1 + hash01(i + 17) * 0.001) % 1;
+    const j1 = (hash01(i + 41) - 0.5) * EDGE_JITTER;
+    const j2 = (hash01(i + 83) - 0.5) * EDGE_JITTER;
+    out.x = a[0] + (b[0] - a[0]) * u + j1;
+    out.y = a[1] + (b[1] - a[1]) * u + j2;
+    out.z = a[2] + (b[2] - a[2]) * u + (hash01(i + 127) - 0.5) * EDGE_JITTER;
+  } else {
+    const v = verts[(i - edgeCount) % verts.length];
+    const r = VERTEX_JITTER;
+    out.x = v[0] + (hash01(i + 11) - 0.5) * r;
+    out.y = v[1] + (hash01(i + 53) - 0.5) * r;
+    out.z = v[2] + (hash01(i + 97) - 0.5) * r;
+  }
+}
+
+export const sphereTight: ShapeFn = (out, i, n /* , t */) => {
+  placeOnPolytope(out, i, n, OCTA_V, OCTA_E);
 };
 
-const RING_RADII = [0.4, 0.65, 0.9, 1.15, 1.4];
-const RING_THICKNESS = 0.06;
-const RING_COUNT = RING_RADII.length;
+export const torus: ShapeFn = (out, i, n, t) => {
+  placeOnPolytope(out, i, n, ICOSA_V, ICOSA_E);
+  const k = 1 + 0.05 * Math.sin(t * 0.9);
+  const yaw = t * ((2 * Math.PI) / 12);
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  const x = out.x;
+  const z = out.z;
+  out.x = (x * c + z * s) * k;
+  out.y = out.y * k;
+  out.z = (-x * s + z * c) * k;
+};
+
+export const latticeCube: ShapeFn = (out, i, n, t) => {
+  const useUp = (i & 1) === 0;
+  const verts = useUp ? TETRA_V_UP : TETRA_V_DOWN;
+  placeOnPolytope(out, Math.floor(i / 2), Math.floor(n / 2), verts, TETRA_E);
+
+  const yaw = t * ((2 * Math.PI) / 6) * (useUp ? 1 : -1);
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  const x = out.x;
+  const z = out.z;
+  out.x = x * c + z * s;
+  out.z = -x * s + z * c;
+
+  const pulse = 1 + 0.06 * Math.sin(t * 2 + i * 0.31);
+  out.x *= pulse;
+  out.y *= pulse;
+  out.z *= pulse;
+};
 
 export const pulseRings: ShapeFn = (out, i, n, t) => {
-  const ringIdx = i % RING_COUNT;
-  const baseR = RING_RADII[ringIdx];
-
-  // even angular distribution within the ring's quota of particles
-  const perRing = Math.ceil(n / RING_COUNT);
-  const ringSlot = Math.floor(i / RING_COUNT);
-  const theta = (ringSlot / Math.max(1, perRing)) * Math.PI * 2;
-
-  // radial wave: outward ripple, phase-shifted per ring
-  const wave = Math.sin(t * 3 - ringIdx * 0.6) * 0.04;
-  const jitter = (hash01(i) - 0.5) * RING_THICKNESS;
-  const r = baseR + wave + jitter;
-
-  out.x = Math.cos(theta) * r;
-  out.y = Math.sin(theta) * r;
-  out.z = (hash01(i + 7) - 0.5) * 0.06; // thin disk depth
+  placeOnPolytope(out, i, n, DODECA_V, DODECA_E);
+  const pitch = t * ((2 * Math.PI) / 16);
+  const c = Math.cos(pitch);
+  const s = Math.sin(pitch);
+  const y = out.y;
+  const z = out.z;
+  out.y = y * c - z * s;
+  out.z = y * s + z * c;
 };
 
 export function shapeV2(
