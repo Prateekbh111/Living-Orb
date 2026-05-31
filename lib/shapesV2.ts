@@ -100,10 +100,9 @@ export const latticeCube: ShapeFn = (out, i, n, t) => {
 
   const ct = Math.cos(LATTICE_TILT);
   const st = Math.sin(LATTICE_TILT);
-  const clamp = (v: number) => Math.max(-1, Math.min(1, v));
-  out.x = clamp(rx);
-  out.y = clamp(ry * ct - rz * st);
-  out.z = clamp(ry * st + rz * ct);
+  out.x = rx;
+  out.y = ry * ct - rz * st;
+  out.z = ry * st + rz * ct;
 };
 
 const RING_RADII = [0.4, 0.65, 0.9, 1.15, 1.4];

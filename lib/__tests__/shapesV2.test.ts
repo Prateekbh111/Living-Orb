@@ -39,9 +39,9 @@ describe("latticeCube", () => {
     const out: Vec3Out = { x: 0, y: 0, z: 0 };
     for (let i = 0; i < 27 * 4; i++) {
       latticeCube(out, i, 27 * 4, 0);
-      expect(Math.abs(out.x)).toBeLessThanOrEqual(1.0);
-      expect(Math.abs(out.y)).toBeLessThanOrEqual(1.0);
-      expect(Math.abs(out.z)).toBeLessThanOrEqual(1.0);
+      expect(Math.abs(out.x)).toBeLessThanOrEqual(1.07);
+      expect(Math.abs(out.y)).toBeLessThanOrEqual(1.07);
+      expect(Math.abs(out.z)).toBeLessThanOrEqual(1.07);
     }
   });
 });
