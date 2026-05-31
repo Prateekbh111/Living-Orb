@@ -298,10 +298,12 @@ export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
                 sessionRef.current?.sendRealtimeInput({ activityEnd: {} });
               } catch {}
             }
-            // Local-VAD-driven thinking derivation: ONLY in local VAD mode
-            // (server VAD mode uses server signals — see handleMsg). Also
-            // require sustained speech ≥300ms to ignore noise blips.
-            if (!serverVadRef.current && speechDuration >= MIN_SPEECH_MS) {
+            // Schedule thinking derivation in BOTH modes — local VAD edges are
+            // the most reliable "user really stopped" signal we have. The
+            // 300ms sustained-speech gate filters noise. Server-side
+            // transcription gap also schedules thinking (handleMsg) as a
+            // backup signal; whichever fires first wins.
+            if (speechDuration >= MIN_SPEECH_MS) {
               if (thinkingTimerRef.current) {
                 window.clearTimeout(thinkingTimerRef.current);
               }
@@ -310,9 +312,12 @@ export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
                 const playing = ctx
                   ? playHeadRef.current > ctx.currentTime
                   : false;
-                if (!playing) setState("thinking");
+                if (!playing) {
+                  console.debug("[gemini-live] → thinking (local VAD edge)");
+                  setState("thinking");
+                }
                 thinkingTimerRef.current = null;
-              }, 250);
+              }, 150);
             }
           }
         }
