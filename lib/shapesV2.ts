@@ -25,3 +25,16 @@ export function hash01(i: number): number {
   const x = Math.sin(i * 12.9898) * 43758.5453;
   return x - Math.floor(x);
 }
+
+const SPHERE_RADIUS = 0.55;
+
+// Fibonacci-sphere distribution — uniform points on a sphere shell.
+export const sphereTight: ShapeFn = (out, i, n /* , t */) => {
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const y = 1 - (i / Math.max(1, n - 1)) * 2; // -1..1
+  const radius = Math.sqrt(Math.max(0, 1 - y * y));
+  const theta = golden * i;
+  out.x = Math.cos(theta) * radius * SPHERE_RADIUS;
+  out.y = y * SPHERE_RADIUS;
+  out.z = Math.sin(theta) * radius * SPHERE_RADIUS;
+};
