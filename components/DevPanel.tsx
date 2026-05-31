@@ -8,10 +8,16 @@ import {
   type ParticleKind,
 } from "@/lib/shapes";
 
+import type { CoreState } from "@/lib/stateMachine";
+
 interface DevPanelProps {
   shape: ShapeParams;
   onChange: (next: ShapeParams) => void;
   onClose: () => void;
+  serverVad: boolean;
+  onToggleServerVad: () => void;
+  currentState: CoreState;
+  onForceState: (s: CoreState) => void;
 }
 
 type NumKey =
@@ -48,7 +54,15 @@ const PARTICLE_FIELDS: Array<{
   { key: "particleBrightness", label: "BRIGHTNESS", min: 0.2, max: 2.5, step: 0.05 },
 ];
 
-export function DevPanel({ shape, onChange, onClose }: DevPanelProps) {
+export function DevPanel({
+  shape,
+  onChange,
+  onClose,
+  serverVad,
+  onToggleServerVad,
+  currentState,
+  onForceState,
+}: DevPanelProps) {
   return (
     <div
       role="dialog"
@@ -232,6 +246,46 @@ export function DevPanel({ shape, onChange, onClose }: DevPanelProps) {
             />
           </label>
         )}
+      </div>
+
+      {/* VAD + state force */}
+      <div className="mt-4 pt-3 border-t border-white/8">
+        <div className="text-[10px] tracking-[0.32em] text-cyan-200/80 mb-2">
+          VOICE
+        </div>
+        <button
+          type="button"
+          onClick={onToggleServerVad}
+          className={
+            "w-full text-[10px] tracking-[0.2em] uppercase rounded-md border px-2 py-1.5 transition-colors mb-3 " +
+            (serverVad
+              ? "border-cyan-300/60 bg-cyan-300/10 text-cyan-100"
+              : "border-amber-300/60 bg-amber-300/10 text-amber-100")
+          }
+          title="Reconnect to apply"
+        >
+          {serverVad ? "● SERVER VAD (auto)" : "● LOCAL VAD (manual)"}
+        </button>
+        <div className="text-[9px] tracking-[0.28em] text-white/45 mb-1.5">
+          FORCE STATE
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {(["neutral", "listening", "thinking", "speaking"] as const).map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => onForceState(s)}
+              className={
+                "text-[10px] tracking-[0.15em] uppercase rounded-md border px-2 py-1.5 transition-colors " +
+                (currentState === s
+                  ? "border-cyan-300/60 bg-cyan-300/10 text-cyan-100"
+                  : "border-white/10 bg-white/[0.03] text-white/65 hover:text-white hover:border-white/25")
+              }
+            >
+              {s}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="mt-3 pt-3 border-t border-white/8 flex items-center justify-between text-[9px] tracking-[0.25em] text-white/40">

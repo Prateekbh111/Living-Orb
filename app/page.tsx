@@ -30,7 +30,8 @@ const EXAMPLES = [
 ];
 
 export default function Page() {
-  const voice = useLiveKitVoice();
+  const [serverVad, setServerVad] = useState(true);
+  const voice = useLiveKitVoice({ serverVad });
   const mic = useMicLevel({ enabled: voice.enabled });
   const reduce = useReducedMotion();
 
@@ -266,6 +267,10 @@ export default function Page() {
           shape={shape}
           onChange={setShape}
           onClose={() => setShowDev(false)}
+          serverVad={serverVad}
+          onToggleServerVad={() => setServerVad((v) => !v)}
+          currentState={state}
+          onForceState={voice.forceState}
         />
       )}
 

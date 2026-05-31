@@ -15,7 +15,17 @@ const SYSTEM_INSTRUCTION =
   "You are JARVIS, calm and articulate. Respond in short, natural spoken sentences (under 3). " +
   "Subtle wit, polite, address as 'sir' sparingly. No markdown.";
 
-export function useGeminiLive() {
+export interface UseGeminiLiveOptions {
+  /** When false, disable server-side VAD (use manual activity events from client). Default true. */
+  serverVad?: boolean;
+}
+
+export function useGeminiLive(opts: UseGeminiLiveOptions = {}) {
+  const { serverVad = true } = opts;
+  const serverVadRef = useRef(serverVad);
+  useEffect(() => {
+    serverVadRef.current = serverVad;
+  }, [serverVad]);
   const [state, setState] = useState<CoreState>("neutral");
   const [enabled, setEnabled] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -137,6 +147,12 @@ export function useGeminiLive() {
           ? { handle: resumeHandleRef.current }
           : {},
         contextWindowCompression: { slidingWindow: {} },
+        // Server-side VAD is on by default. When user disables it, send
+        // automaticActivityDetection.disabled=true; client then drives turns
+        // via activityStart/activityEnd from local VAD.
+        realtimeInputConfig: serverVadRef.current
+          ? undefined
+          : { automaticActivityDetection: { disabled: true } },
       },
       callbacks: {
         onopen: () => {
@@ -231,6 +247,12 @@ export function useGeminiLive() {
           if (!userSpeakingRef.current) {
             userSpeakingRef.current = true;
             setUserSpeaking(true);
+            // Manual VAD mode: tell Gemini the user started talking
+            if (!serverVadRef.current) {
+              try {
+                sessionRef.current?.sendRealtimeInput({ activityStart: {} });
+              } catch {}
+            }
           }
         } else if (peak < RELEASE) {
           if (
@@ -239,6 +261,12 @@ export function useGeminiLive() {
           ) {
             userSpeakingRef.current = false;
             setUserSpeaking(false);
+            // Manual VAD mode: tell Gemini the user stopped talking
+            if (!serverVadRef.current) {
+              try {
+                sessionRef.current?.sendRealtimeInput({ activityEnd: {} });
+              } catch {}
+            }
             // Start thinking timer — if no audio chunk arrives in 250ms,
             // surface "thinking" so the orb shows the processing state.
             if (thinkingTimerRef.current) {
@@ -296,6 +324,9 @@ export function useGeminiLive() {
 
   const bargeIn = useCallback(() => setState("listening"), []);
 
+  // Direct setter so dev panel buttons can force a state.
+  const forceState = useCallback((s: CoreState) => setState(s), []);
+
   useEffect(() => {
     return () => {
       void stop();
@@ -316,5 +347,6 @@ export function useGeminiLive() {
     start,
     stop,
     bargeIn,
+    forceState,
   };
 }
