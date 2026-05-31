@@ -25,28 +25,52 @@ function rowDate(row: Row): number | null {
   return null;
 }
 
-function pickLatest(rows: Row[]): Row | null {
-  if (rows.length === 0) return null;
-  let bestIdx = rows.length - 1;
-  let bestTs = rowDate(rows[bestIdx]);
-  for (let i = 0; i < rows.length; i++) {
-    const ts = rowDate(rows[i]);
-    if (ts !== null && (bestTs === null || ts > bestTs)) {
-      bestTs = ts;
-      bestIdx = i;
-    }
-  }
-  return rows[bestIdx];
+// Sort rows newest-first by their date column. Rows without a recognizable
+// date column are pushed to the end (treated as oldest).
+function sortRowsLatestFirst(rows: Row[]): Row[] {
+  return rows
+    .map((r, i) => ({ r, i, ts: rowDate(r) }))
+    .sort((a, b) => {
+      if (a.ts === null && b.ts === null) return b.i - a.i; // fall back to array order
+      if (a.ts === null) return 1;
+      if (b.ts === null) return -1;
+      return b.ts - a.ts;
+    })
+    .map((x) => x.r);
 }
 
-export function latestNumeric(rows: Row[], candidates: string[]): number | null {
-  const row = pickLatest(rows);
-  if (!row) return null;
+function pickNumericFromRow(row: Row, candidates: string[]): number | null {
   for (const key of candidates) {
     const v = row[key];
     if (v === null || v === undefined) continue;
     const n = typeof v === "number" ? v : Number(v);
     if (!Number.isNaN(n) && Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+export function latestNumeric(rows: Row[], candidates: string[]): number | null {
+  const sorted = sortRowsLatestFirst(rows);
+  if (sorted.length === 0) return null;
+  return pickNumericFromRow(sorted[0], candidates);
+}
+
+// Like latestNumeric, but walks newest -> oldest skipping null AND zero
+// values. Inside each row, tries each candidate column and accepts the first
+// non-null non-zero value. Useful for Redash queries where the trailing
+// period is present but not yet populated (value sits at 0 until the bucket
+// closes).
+export function latestNonZero(rows: Row[], candidates: string[]): number | null {
+  const sorted = sortRowsLatestFirst(rows);
+  for (const row of sorted) {
+    for (const key of candidates) {
+      const v = row[key];
+      if (v === null || v === undefined) continue;
+      const n = typeof v === "number" ? v : Number(v);
+      if (Number.isNaN(n) || !Number.isFinite(n)) continue;
+      if (n === 0) continue;
+      return n;
+    }
   }
   return null;
 }
@@ -66,14 +90,19 @@ type Extractor = (rows: Row[]) => number | null;
 // Per-query extractors. Each Redash query produces multiple KPIs.
 export const extractorsByQueryId: Record<number, Record<keyof Omit<TelemetryFrame, "t">, Extractor> | Partial<Record<keyof Omit<TelemetryFrame, "t">, Extractor>>> = {
   [QUERY_IDS.engagementDauWauMau]: {
-    mau: (rows) => latestNumeric(rows, ["App Open MAU"]),
-    dau_mau: (rows) => latestNumeric(rows, ["DAU/MAU"]),
-    wau_mau: (rows) => latestNumeric(rows, ["WAU/MAU"]),
-    paid_users: (rows) => latestNumeric(rows, ["Paid Users"]),
-    time_spent_per_dau: (rows) => latestNumeric(rows, ["Time Spent/DAU"]),
+    // Trailing months (current month, recently-closed prior month) often have
+    // 0 because the Redash job hasn't backfilled the bucket yet. Walk back to
+    // the last non-zero period for the volume/ratio KPIs.
+    mau: (rows) => latestNonZero(rows, ["App Open MAU"]),
+    dau_mau: (rows) => latestNonZero(rows, ["DAU/MAU"]),
+    wau_mau: (rows) => latestNonZero(rows, ["WAU/MAU"]),
+    paid_users: (rows) => latestNonZero(rows, ["Paid Users"]),
+    time_spent_per_dau: (rows) => latestNonZero(rows, ["Time Spent/DAU"]),
   },
   [QUERY_IDS.retentionWowAppOpen]: {
-    w1_retention: (rows) => latestNumeric(rows, ["w1_users"]),
+    // Same trailing-zero pattern: W1 cohort can't be computed until the week
+    // is at least 1 week old. Skip leading zeros.
+    w1_retention: (rows) => latestNonZero(rows, ["w1_users"]),
   },
 };
 

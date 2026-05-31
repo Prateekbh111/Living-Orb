@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { latestNumeric, extractFrame, QUERY_IDS } from "./kpiExtractors";
+import { latestNumeric, latestNonZero, extractFrame, QUERY_IDS } from "./kpiExtractors";
 
 describe("latestNumeric", () => {
   it("returns null for empty rows", () => {
@@ -67,14 +67,45 @@ describe("latestNumeric", () => {
   });
 });
 
+describe("latestNonZero", () => {
+  it("walks back past trailing-zero rows to find a real value", () => {
+    const rows = [
+      { Month: "2026-03", mau: 67899 },
+      { Month: "2026-04", mau: 0 },
+      { Month: "2026-05", mau: 0 },
+    ];
+    expect(latestNonZero(rows, ["mau"])).toBe(67899);
+  });
+
+  it("returns null when every value is null or zero", () => {
+    expect(
+      latestNonZero(
+        [{ Month: "2026-04", mau: 0 }, { Month: "2026-05", mau: null }],
+        ["mau"],
+      ),
+    ).toBeNull();
+  });
+
+  it("falls back through candidate columns per row before walking back", () => {
+    const rows = [
+      { Month: "2026-04", mau: 0, MAU: 42 },
+      { Month: "2026-03", mau: 100 },
+    ];
+    // Latest row's `mau` is 0 but its `MAU` is 42 — return that.
+    expect(latestNonZero(rows, ["mau", "MAU"])).toBe(42);
+  });
+});
+
 describe("extractFrame", () => {
-  it("populates frame from real-shaped cached docs", () => {
+  it("populates frame from real-shaped cached docs, skipping trailing zero periods", () => {
     const docs = [
       {
         queryId: QUERY_IDS.engagementDauWauMau,
         rows: [
           { Month: "2025-02", "App Open MAU": 29613, "DAU/MAU": 9.1, "WAU/MAU": 37.6, "Time Spent/DAU": 12.7, "Paid Users": 81577 },
-          { Month: "2026-05", "App Open MAU": 30000, "DAU/MAU": 9.2, "WAU/MAU": 40.8, "Time Spent/DAU": 16.5, "Paid Users": 80324 },
+          { Month: "2026-03", "App Open MAU": 67899, "DAU/MAU": 16.3, "WAU/MAU": 38.0, "Time Spent/DAU": 16.5, "Paid Users": 169617 },
+          { Month: "2026-04", "App Open MAU": 0,     "DAU/MAU": 16.2, "WAU/MAU": 39.0, "Time Spent/DAU": 16.4, "Paid Users": 167838 },
+          { Month: "2026-05", "App Open MAU": 0,     "DAU/MAU": 9.2,  "WAU/MAU": 40.8, "Time Spent/DAU": 16.5, "Paid Users": 80324 },
         ],
       },
       {
@@ -86,11 +117,14 @@ describe("extractFrame", () => {
       },
     ];
     const frame = extractFrame(docs);
-    expect(frame.mau).toBe(30000);
+    // MAU walks back past the two zero months to 2026-03.
+    expect(frame.mau).toBe(67899);
+    // Ratios + Paid Users + Time/DAU on latest month with non-zero value.
     expect(frame.dau_mau).toBe(9.2);
     expect(frame.wau_mau).toBe(40.8);
     expect(frame.time_spent_per_dau).toBe(16.5);
     expect(frame.paid_users).toBe(80324);
+    // W1 skips the latest week's zero, lands on 2025-08-11.
     expect(frame.w1_retention).toBe(60.66);
     expect(typeof frame.t).toBe("number");
   });
