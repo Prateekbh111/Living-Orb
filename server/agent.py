@@ -30,7 +30,7 @@ from livekit.agents import (
     cli,
     function_tool,
 )
-from livekit.plugins import cartesia, deepgram, google, silero
+from livekit.plugins import google, silero
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
 
 from visual_gen import generate_shader
@@ -132,31 +132,19 @@ async def entrypoint(ctx: JobContext) -> None:
     log.info("agent joined room=%s", ctx.room.name)
 
     session = AgentSession(
-        stt=deepgram.STT(
-            model="nova-3",
-            language="multi",
-            interim_results=True,
-            smart_format=True,
-            punctuate=True,
-            endpointing_ms=25,
-        ),
-        llm=google.LLM(
-            model=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
+        llm=google.realtime.RealtimeModel(
+            model=os.getenv("GEMINI_REALTIME_MODEL", "gemini-live-2.5-flash-native-audio"),
             vertexai=True,
             project=os.getenv("GOOGLE_CLOUD_PROJECT"),
             location=os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1"),
+            voice=os.getenv("GEMINI_VOICE", "Puck"),
             temperature=0.7,
         ),
-        tts=cartesia.TTS(
-            model="sonic-2",
-            voice=os.getenv("CARTESIA_VOICE", "a0e99841-438c-4a64-b679-ae501e7d6091"),
-        ),
-        vad=silero.VAD.load(min_silence_duration=0.2),
+        vad=silero.VAD.load(min_silence_duration=0.15),
         turn_detection=MultilingualModel(),
         allow_interruptions=True,
-        preemptive_generation=True,
-        min_endpointing_delay=0.4,
-        max_endpointing_delay=2.5,
+        min_endpointing_delay=0.2,
+        max_endpointing_delay=2.0,
     )
 
     await session.start(agent=ZivonAgent(ctx.room), room=ctx.room)

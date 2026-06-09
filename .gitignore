@@ -45,3 +45,4 @@ __pycache__/
 server/agent/.venv/
 .playwright-mcp/
 jarvis-*.png
+.superpowers/

@@ -20,9 +20,12 @@ export interface AgentEvent {
   [k: string]: unknown;
 }
 
+export type AgentState = "idle" | "listening" | "thinking" | "speaking";
+
 export interface UseLiveKitRoomResult {
   connected: boolean;
   agentPresent: boolean;
+  agentState: AgentState;
   audioLevel: number; // 0..1, agent track RMS
   publish: (data: unknown) => Promise<void>;
   events: AgentEvent[];
@@ -33,6 +36,7 @@ export function useLiveKitRoom({ room = "jarvis-hud", enabled = true }: UseLiveK
   const roomRef = useRef<Room | null>(null);
   const [connected, setConnected] = useState(false);
   const [agentPresent, setAgentPresent] = useState(false);
+  const [agentState, setAgentState] = useState<AgentState>("idle");
   const [audioLevel, setAudioLevel] = useState(0);
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -72,13 +76,32 @@ export function useLiveKitRoom({ room = "jarvis-hud", enabled = true }: UseLiveK
         r.on(RoomEvent.Disconnected, () => {
           setConnected(false);
           setAgentPresent(false);
+          setAgentState("idle");
         });
         r.on(RoomEvent.ParticipantConnected, (p: RemoteParticipant) => {
           if (isAgent(p)) setAgentPresent(true);
         });
         r.on(RoomEvent.ParticipantDisconnected, (p: RemoteParticipant) => {
-          if (isAgent(p)) rescanAgents();
+          if (isAgent(p)) {
+            rescanAgents();
+            setAgentState("idle");
+          }
         });
+
+        r.on(
+          RoomEvent.ParticipantAttributesChanged,
+          (changed: Record<string, string>, p) => {
+            if (!(p instanceof RemoteParticipant)) return;
+            if (!isAgent(p)) return;
+            const s = changed["lk.agent.state"];
+            if (!s) return;
+            if (s === "listening" || s === "thinking" || s === "speaking") {
+              setAgentState(s);
+            } else {
+              setAgentState("idle");
+            }
+          },
+        );
 
         r.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
           if (track.kind === Track.Kind.Audio) {
@@ -142,5 +165,5 @@ export function useLiveKitRoom({ room = "jarvis-hud", enabled = true }: UseLiveK
     await r.localParticipant.publishData(bytes, { reliable: false });
   }, []);
 
-  return { connected, agentPresent, audioLevel, publish, events, error };
+  return { connected, agentPresent, agentState, audioLevel, publish, events, error };
 }

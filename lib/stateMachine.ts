@@ -8,7 +8,7 @@ export const stateColor: Record<CoreState, { hue: string; soft: string; deep: st
 };
 
 export const stateLabel: Record<CoreState, string> = {
-  neutral: "NEUTRAL // READY",
+  neutral: "NEUTRAL",
   listening: "LISTENING",
   thinking: "THINKING",
   speaking: "SPEAKING",
